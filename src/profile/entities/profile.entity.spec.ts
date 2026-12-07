@@ -26,6 +26,15 @@ const row = {
   departmentCode: "69",
   latitude: 45.75,
   longitude: 4.85,
+  phone: "+33 6 12 34 56 78",
+  bio: "Remplaçant polyvalent.",
+  availabilityStatus: "SOON",
+  availableFrom: new Date("2026-02-01T00:00:00.000Z"),
+  radiusKm: 50,
+  minRetrocession: 40,
+  clinicalActs: ["OMNIPRATIQUE", "EMPREINTE_OPTIQUE"],
+  software: ["Logosw"],
+  imagingEquipment: ["3Shape Trios"],
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-01-02T00:00:00.000Z"),
 };
@@ -47,14 +56,27 @@ describe("ProfileSchema", () => {
   it("keeps userId, which the owner needs to recognise their own profile", () => {
     expect(ProfileSchema.parse(profile).userId).toBe("user-1");
   });
+
+  it("carries availableFrom as an ISO string, not a Date", () => {
+    const parsed = ProfileSchema.parse(profile);
+
+    expect(parsed.availableFrom).toBe("2026-02-01T00:00:00.000Z");
+  });
+
+  it("answers null for an absent availableFrom, not a missing key", () => {
+    const parsed = ProfileSchema.parse({ ...profile, availableFrom: null });
+
+    expect(parsed.availableFrom).toBeNull();
+  });
 });
 
 describe("PublicProfileSchema", () => {
-  it("strips the RPPS number and the account id", () => {
+  it("strips the RPPS number, the account id and the phone", () => {
     const parsed = PublicProfileSchema.parse(profile);
 
     expect(parsed).not.toHaveProperty("rppsNumber");
     expect(parsed).not.toHaveProperty("userId");
+    expect(parsed).not.toHaveProperty("phone");
     expect(parsed.id).toBe("profile-1");
   });
 

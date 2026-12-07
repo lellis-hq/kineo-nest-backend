@@ -4,6 +4,8 @@ import { isHardenedEnv } from "../src/config/env";
 import { Prisma } from "../src/generated/prisma/client";
 import {
   ApplicationStatus,
+  AvailabilityStatus,
+  ClinicalAct,
   DecisionSource,
   ListingStatus,
   ProfileType,
@@ -56,6 +58,22 @@ const MONTHS = [
   "October",
   "November",
   "December",
+];
+
+const BIOS = [
+  "Chirurgien-dentiste omnipraticien, je remplace régulièrement en cabinet comme en centre de soins.",
+  "Remplaçant polyvalent, à l'aise avec l'endodontie mécanisée et l'empreinte optique.",
+  "Praticienne attachée à la relation patient et au travail en équipe, disponible sur l'ensemble de la semaine.",
+];
+
+const SOFTWARE_PRESETS = ["Logosw", "Julie", "Veasy", "Dentimax"];
+
+const IMAGING_PRESETS = [
+  "3Shape Trios",
+  "CBCT 3D",
+  "Cerec",
+  "Carestream",
+  "Medit i700",
 ];
 
 interface SeedCity {
@@ -523,6 +541,8 @@ async function main() {
   const cityByCode = new Map(seedCities.map((city) => [city.codeInsee, city]));
   const specialties = Object.values(Specialty);
   const profileTypes = Object.values(ProfileType);
+  const availabilityStatuses = Object.values(AvailabilityStatus);
+  const clinicalActs = Object.values(ClinicalAct);
 
   const createdProfiles = [];
 
@@ -540,6 +560,10 @@ async function main() {
     const coordinates = seedCity;
     const specialty = specialties[i % specialties.length];
     const profileType = profileTypes[i % profileTypes.length];
+    const availabilityStatus =
+      availabilityStatuses[i % availabilityStatuses.length];
+    const phoneDigits = String(60000000 + i * 137).padStart(8, "0");
+    const phone = `06 ${phoneDigits.slice(0, 2)} ${phoneDigits.slice(2, 4)} ${phoneDigits.slice(4, 6)} ${phoneDigits.slice(6, 8)}`;
 
     const userId = crypto.randomUUID();
 
@@ -567,6 +591,20 @@ async function main() {
             departmentCode: seedCity.departmentCode,
             verified: i % 3 !== 0,
             isPublic: true,
+            phone,
+            bio: BIOS[i % BIOS.length],
+            availabilityStatus,
+            availableFrom:
+              availabilityStatus === AvailabilityStatus.SOON
+                ? getFutureDate(getRandomInt(3, 60))
+                : null,
+            radiusKm: getRandomInt(1, 6) * 25,
+            minRetrocession: 30 + (i % 5) * 5,
+            clinicalActs: shuffle([...clinicalActs]).slice(0, 3),
+            software: [SOFTWARE_PRESETS[i % SOFTWARE_PRESETS.length] as string],
+            imagingEquipment: [
+              IMAGING_PRESETS[i % IMAGING_PRESETS.length] as string,
+            ],
             latitude: coordinates.latitude + (random() - 0.5) * 0.2,
             longitude: coordinates.longitude + (random() - 0.5) * 0.2,
           },

@@ -3,7 +3,12 @@ import { geoCodesAgree, geoWriteFields } from "../../common/validation/geo";
 import { latLongsPaired } from "../../common/validation/lat-long";
 import { CITY_LABEL_REGEX } from "../../common/validation/text";
 import { createZodDto } from "../../common/zod-dto";
-import { ProfileType, Specialty } from "../../generated/prisma/enums";
+import {
+  AvailabilityStatus,
+  ClinicalAct,
+  ProfileType,
+  Specialty,
+} from "../../generated/prisma/enums";
 
 export const CreateProfileObjectSchema = z
   .object({
@@ -49,6 +54,63 @@ export const CreateProfileObjectSchema = z
       .boolean()
       .optional()
       .describe("Whether the profile is visible in the public directory"),
+    phone: z
+      .string()
+      .trim()
+      .min(6)
+      .max(20)
+      .regex(/^\+?[0-9\s.-]+$/, "Phone must contain only digits and separators")
+      .optional()
+      .describe(
+        "Personal contact line; owner-only, never published in the directory",
+      ),
+    bio: z
+      .string()
+      .trim()
+      .min(1)
+      .max(600)
+      .optional()
+      .describe("Free-text presentation of the practitioner"),
+    availabilityStatus: z
+      .enum(AvailabilityStatus)
+      .optional()
+      .describe("Calendar status: available, soon, or paused"),
+    availableFrom: z.iso
+      .date()
+      .transform((value) => new Date(`${value}T00:00:00.000Z`))
+      .optional()
+      .describe(
+        "When the calendar opens again, as an ISO date (YYYY-MM-DD); meaningful for the SOON status",
+      ),
+    radiusKm: z
+      .number()
+      .int()
+      .min(5)
+      .max(150)
+      .optional()
+      .describe("Travel radius the replacement accepts, in kilometres"),
+    minRetrocession: z
+      .number()
+      .int()
+      .min(0)
+      .max(100)
+      .optional()
+      .describe("Minimum fee retrocession accepted, in percent"),
+    clinicalActs: z
+      .array(z.enum(ClinicalAct))
+      .max(12)
+      .optional()
+      .describe("Clinical acts the practitioner is comfortable performing"),
+    software: z
+      .array(z.string().trim().min(1).max(60))
+      .max(10)
+      .optional()
+      .describe("Practice software the practitioner uses"),
+    imagingEquipment: z
+      .array(z.string().trim().min(1).max(60))
+      .max(10)
+      .optional()
+      .describe("Imaging equipment the practitioner can operate"),
   })
   .strict();
 

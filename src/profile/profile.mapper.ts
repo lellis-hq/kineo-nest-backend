@@ -18,9 +18,13 @@ export type ProfileDto = Record<string, unknown> & {
 export function toProfileDto(profile: {
   createdAt: Date;
   updatedAt: Date;
+  availableFrom?: Date | null;
 }): ProfileDto {
   return {
     ...profile,
+    availableFrom: profile.availableFrom
+      ? profile.availableFrom.toISOString()
+      : null,
     createdAt: profile.createdAt.toISOString(),
     updatedAt: profile.updatedAt.toISOString(),
   };
