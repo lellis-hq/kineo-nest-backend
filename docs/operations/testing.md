@@ -45,3 +45,5 @@ Nothing checks a migration that was hand-edited or renamed. `bun run db:check` i
 ## Dependency watch
 
 A release of `nestjs-zod` declaring `^12` peers must be upgraded and pinned with `bun test` plus the e2e suites in CI. The current combination works and is tested but is officially untested by the package. See the [Roadmap](../product/roadmap.md).
+
+`@nestjs/throttler` is in the same situation: the installed 6.x declares peers only up to Nest 11, while this application runs Nest 12. Bun installs it anyway and the throttling e2e suites exercise it, but an upgrade should be treated like a `nestjs-zod` one - run the unit and e2e suites, and do not assume a strict npm/pnpm install would resolve.

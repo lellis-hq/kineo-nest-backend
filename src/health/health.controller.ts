@@ -1,12 +1,13 @@
 import {
   Controller,
   Get,
+  Headers,
   Query,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiHeader, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
 import { ZodSerializerDto } from "nestjs-zod";
 import { ApiError } from "../common/api-errors";
@@ -33,7 +34,16 @@ export class HealthController {
    */
   @Get()
   @AllowAnonymous()
-  @ApiOperation({ summary: "Liveness probe, and readiness with ?deep=1" })
+  @ApiOperation({
+    summary:
+      "Liveness probe, and readiness with ?deep=1 (token in a header or the query)",
+  })
+  @ApiHeader({
+    name: "x-health-token",
+    required: false,
+    description:
+      "Deep-probe token. `Authorization: Bearer <token>` is accepted too; `?token=` still works but is deprecated.",
+  })
   @ApiResponse({
     status: 200,
     description: "The process is answering",
@@ -50,14 +60,21 @@ export class HealthController {
     type: ApiError,
   })
   @ZodSerializerDto(Health)
-  async check(@Query("deep") deep?: string, @Query("token") token?: string) {
+  async check(
+    @Query("deep") deep?: string,
+    @Query("token") queryToken?: string,
+    @Headers("authorization") authorization?: string,
+    @Headers("x-health-token") healthToken?: string,
+  ) {
     if (deep !== "1") {
       return { status: "ok" };
     }
 
     // The same answer for a wrong token and for an unconfigured one: whether a
     // deep probe exists here is not something to confirm to a caller either.
-    if (!this.authorized(token)) {
+    if (
+      !this.authorized(probeToken({ authorization, healthToken, queryToken }))
+    ) {
       throw new UnauthorizedException();
     }
 
@@ -85,4 +102,23 @@ export class HealthController {
 
     return Boolean(expected) && token === expected;
   }
+}
+
+/**
+ * The probe token, from the header when there is one, else the query string.
+ *
+ * `?token=` is kept so probes already deployed keep working, but it is the form
+ * that ends up in proxy access logs and browser history. `Authorization: Bearer`
+ * and `X-Health-Token` are the ways to send it now; the query parameter is
+ * deprecated.
+ */
+export function probeToken(source: {
+  authorization?: string;
+  healthToken?: string;
+  queryToken?: string;
+}): string | undefined {
+  const bearer = source.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  const fromHeader = bearer || source.healthToken?.trim();
+
+  return fromHeader || source.queryToken;
 }

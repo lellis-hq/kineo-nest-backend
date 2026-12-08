@@ -61,7 +61,14 @@ function codeOf(body: string | object | undefined): string | undefined {
   return undefined;
 }
 
-@Catch(HttpException)
+// Catches everything, not only HttpException. Registered as the global
+// APP_FILTER, a narrower @Catch(HttpException) left every unexpected error to
+// Nest's default handler: the structured body, the redacted path and the
+// filter's own logging then applied to 4xx/5xx raised deliberately and not to
+// the ones that come from a driver or a bug. Non-HTTP errors are delegated to
+// the base filter, which logs them and answers the generic 500 body without
+// echoing their message.
+@Catch()
 export class HttpExceptionFilter extends BaseExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
 
@@ -80,7 +87,7 @@ export class HttpExceptionFilter extends BaseExceptionFilter {
     );
   }
 
-  catch(exception: HttpException, host: ArgumentsHost) {
+  catch(exception: unknown, host: ArgumentsHost) {
     if (exception instanceof ZodSerializationException) {
       const zodError = exception.getZodError();
       if (zodError instanceof ZodError) {
@@ -102,6 +109,10 @@ export class HttpExceptionFilter extends BaseExceptionFilter {
         message: "Validation failed",
         errors,
       });
+    }
+
+    if (!(exception instanceof HttpException)) {
+      return super.catch(exception, host);
     }
 
     if (this.isProduction) {

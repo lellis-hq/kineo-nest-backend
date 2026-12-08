@@ -95,32 +95,6 @@ export class ApplicationsController {
     return this.filesService.attachCvToApplication(session.user.id, id);
   }
 
-  @Get(":id/cv")
-  @ApiOperation({
-    summary: "Stream the CV attached to an application",
-    description:
-      "Only the applicant and the owner of the listing's practice may read it.",
-  })
-  @ApiResponse({ status: 404, description: "No CV attached", type: ApiError })
-  async readCv(
-    @Session() session: UserSession,
-    @Param("id") id: string,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const { file, key } = await this.filesService.readApplicationCv(
-      id,
-      session.user.id,
-    );
-
-    return serveFile(this.disk, key, {
-      req,
-      res,
-      disposition: "attachment",
-      filename: file.originalName,
-    });
-  }
-
   @Get("mine")
   @ApiOperation({ summary: "List the current user's own applications" })
   @ApiResponse({
@@ -159,6 +133,35 @@ export class ApplicationsController {
       session.user.id,
       query,
     );
+  }
+
+  // Declared after `listing/:listingId`, not before: both are two-segment
+  // routes, and an earlier `:id/cv` would answer `/applications/listing/cv`
+  // with id="listing" and never reach the listing handler.
+  @Get(":id/cv")
+  @ApiOperation({
+    summary: "Stream the CV attached to an application",
+    description:
+      "Only the applicant and the owner of the listing's practice may read it.",
+  })
+  @ApiResponse({ status: 404, description: "No CV attached", type: ApiError })
+  async readCv(
+    @Session() session: UserSession,
+    @Param("id") id: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { file, key } = await this.filesService.readApplicationCv(
+      id,
+      session.user.id,
+    );
+
+    return serveFile(this.disk, key, {
+      req,
+      res,
+      disposition: "attachment",
+      filename: file.originalName,
+    });
   }
 
   @Get(":id")

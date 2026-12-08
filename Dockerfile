@@ -14,10 +14,21 @@ COPY . .
 # built — an ARG, so it stays out of the image.
 ARG DATABASE_URL=postgresql://generate:generate@localhost:5432/generate
 RUN bunx --bun prisma generate && bun run build
+# Drop the dev-only packages the runtime never needs (Biome, the test tooling,
+# the type packages). `prisma` is a devDependency but the entrypoint runs
+# `migrate deploy`, so it has to survive: the assertion turns "prune kept it
+# because another package reaches it" into an explicit contract, and checks
+# that the CLI still runs. If it ever fails, the migration has to leave the
+# container (or Prisma move to dependencies) before this prune can stay.
+RUN bun prune --production \
+  && test -f node_modules/prisma/build/index.js \
+  && bunx --bun prisma --version
 
-# Only what a running server needs: no devDependencies, no source, no build
-# toolchain. The process runs as `bun` rather than root, so a compromise of the
-# application is not a compromise of the container.
+# No source, no build toolchain and no dev-only packages: the build stage
+# prunes them after compiling, and the assertion there keeps the Prisma CLI -
+# the one devDependency the entrypoint needs for `migrate deploy`. The process
+# runs as `bun` rather than root, so a compromise of the application is not a
+# compromise of the container.
 FROM oven/bun:1.4.2-alpine
 WORKDIR /usr/src/app
 

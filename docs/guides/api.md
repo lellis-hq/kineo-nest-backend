@@ -20,7 +20,7 @@ The table lists route families. The authoritative, complete list is the OpenAPI 
 |---|---|
 | `/api/auth/*` | better-auth endpoints: sign up, sign in, sessions, verification, reset, email change |
 | `/` | Root, public |
-| `/ping`, `/health` | Liveness; `/health?deep=1&token=...` adds readiness when a token is configured |
+| `/ping`, `/health` | Liveness; `/health?deep=1` adds readiness when a token is configured, sent as `Authorization: Bearer <token>` or `X-Health-Token` (`?token=` still accepted, deprecated) |
 | `/profile` | Profile CRUD, `/me`, public directory, `/:id` |
 | `/practices` | Practice CRUD, `/mine`, geo search, `/:id` |
 | `/replacement-listings` | Listing CRUD, `facets`, `places`, `page-of`, `mine`, `publish`, `close`, `cancel` |

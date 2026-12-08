@@ -55,6 +55,33 @@ describe("HealthController", () => {
     expect(result.uptime).toBeGreaterThan(0);
   });
 
+  it("accepts the deep probe token from a bearer header", async () => {
+    const result = await makeController({
+      deepToken: "probe-token-value",
+    }).check("1", undefined, "Bearer probe-token-value");
+
+    expect(result).toMatchObject({ status: "ok", database: "connected" });
+  });
+
+  it("accepts the deep probe token from X-Health-Token", async () => {
+    const result = await makeController({
+      deepToken: "probe-token-value",
+    }).check("1", undefined, undefined, "probe-token-value");
+
+    expect(result).toMatchObject({ status: "ok", database: "connected" });
+  });
+
+  it("refuses a wrong header token", async () => {
+    const controller = makeController({ deepToken: "probe-token-value" });
+
+    await expect(
+      controller.check("1", undefined, "Bearer wrong"),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(
+      controller.check("1", undefined, undefined, "wrong"),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
   it("answers 503 without the driver message when the database is unreachable", async () => {
     const controller = makeController({
       error: new Error("connection to server at 10.0.0.7 port 5432 failed"),

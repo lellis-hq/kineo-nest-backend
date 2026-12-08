@@ -5,78 +5,11 @@ import {
 } from "../data-lifecycle/data-lifecycle.service";
 import { MAX_BROWSE_MAP_PLACES } from "../replacementlistings/browse";
 import { DEFAULT_NODE_ENV, envBoolean, isHardenedEnv } from "./env";
-
-function positiveInteger(
-  value: string | undefined,
-  fallback: number,
-  name: string,
-): number {
-  if (value === undefined) {
-    return fallback;
-  }
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new Error(`${name} must be a positive integer, got: ${value}`);
-  }
-  return parsed;
-}
-
-function optionalPositiveInteger(
-  value: string | undefined,
-  name: string,
-): number | undefined {
-  if (value === undefined || value === "") {
-    return undefined;
-  }
-  return positiveInteger(value, 0, name);
-}
-
-/**
- * Parses a duration expressed either as plain seconds ("604800") or with a
- * suffix like "15m", "1h", "7d". Returns seconds.
- * Throws on invalid format instead of silently falling back, so a typo in
- * SESSION_EXPIRES_IN / SESSION_UPDATE_AGE fails fast at boot.
- */
-export function durationSeconds(
-  raw: string | undefined,
-  fallback: number,
-): number {
-  if (raw === undefined || raw === "") return fallback;
-  const trimmed = raw.trim();
-  if (/^\d+$/.test(trimmed)) {
-    const seconds = Number(trimmed);
-    if (!Number.isSafeInteger(seconds) || seconds <= 0) {
-      throw new Error(
-        `Invalid duration (must be a positive integer in seconds or a suffixed duration like "15m"): ${raw}`,
-      );
-    }
-    return seconds;
-  }
-  const match = /^(\d+)\s*(ms|s|m|h|d|w)$/i.exec(trimmed);
-  if (!match) {
-    throw new Error(
-      `Invalid duration "${raw}": expected seconds ("604800") or a suffixed duration ("15m", "1h", "7d")`,
-    );
-  }
-  const value = Number(match[1]);
-  const unit = match[2].toLowerCase();
-  const multipliers: Record<string, number> = {
-    ms: 1 / 1000,
-    s: 1,
-    m: 60,
-    h: 3600,
-    d: 86400,
-    w: 604800,
-  };
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(`Invalid duration "${raw}": value must be positive`);
-  }
-  const seconds = value * multipliers[unit];
-  if (!Number.isFinite(seconds) || seconds <= 0) {
-    throw new Error(`Invalid duration "${raw}": value must be positive`);
-  }
-  return seconds;
-}
+import {
+  durationSeconds,
+  optionalPositiveInteger,
+  positiveInteger,
+} from "./parse";
 
 /**
  * The largest delay `@nestjs/throttler` can be asked to wait.
@@ -488,7 +421,16 @@ export default configuration;
 // ============================================================
 
 const BoolEnum = z.enum(["true", "false"]);
-const NodeEnvEnum = z.enum(["development", "production", "test", "provision"]);
+// `staging` is accepted because `isHardenedEnv()` treats anything that is not
+// development or test as production: refusing the value here made a staging
+// deployment fail validation at boot, before that rule could apply.
+const NodeEnvEnum = z.enum([
+  "development",
+  "production",
+  "test",
+  "provision",
+  "staging",
+]);
 
 /** A `@nestjs/throttler` window: 1 ms to Node's own timer ceiling. */
 /**

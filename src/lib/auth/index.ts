@@ -3,8 +3,8 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { bearer, jwt, openAPI } from "better-auth/plugins";
 import { Redis } from "ioredis";
 import { countThirdPartyApplications } from "../../common/application-guard";
-import { durationSeconds } from "../../config/configuration";
 import { DEFAULT_NODE_ENV, envBoolean, isHardenedEnv } from "../../config/env";
+import { durationSeconds, positiveInteger } from "../../config/parse";
 import { Prisma } from "../../generated/prisma/client";
 import {
   sendChangeEmailApprovalEmail,
@@ -73,22 +73,9 @@ export interface AuthEnv {
 
 type EnvSource = NodeJS.ProcessEnv | Record<string, string | undefined>;
 
-function positiveInt(
-  raw: string | undefined,
-  fallback: number,
-  name: string,
-): number {
-  if (raw === undefined || raw === "") return fallback;
-  const parsed = Number(raw);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new Error(`${name} must be a positive integer, got: ${raw}`);
-  }
-  return parsed;
-}
-
 /**
  * Single parsing point for the standalone (non-DI) path: scripts, tests,
- * or `createStandaloneAuth()`. Mirrors `src/config/configuration.ts` semantics
+ * or `createStandaloneAuth()`. Uses the shared parsers in `src/config/parse.ts`
  * (durations accept seconds or "15m"/"1h" suffixes, invalid values throw).
  */
 export function readAuthEnv(env: EnvSource = process.env): AuthEnv {
@@ -109,28 +96,28 @@ export function readAuthEnv(env: EnvSource = process.env): AuthEnv {
       .map((entry) => entry.trim())
       .filter(Boolean),
     redisUrl: (env.REDIS_URL ?? "").trim() || undefined,
-    rateLimitWindow: positiveInt(
+    rateLimitWindow: positiveInteger(
       env.RATE_LIMIT_WINDOW,
       60,
       "RATE_LIMIT_WINDOW",
     ),
-    rateLimitMax: positiveInt(env.RATE_LIMIT_MAX, 20, "RATE_LIMIT_MAX"),
-    credentialRateLimitWindow: positiveInt(
+    rateLimitMax: positiveInteger(env.RATE_LIMIT_MAX, 20, "RATE_LIMIT_MAX"),
+    credentialRateLimitWindow: positiveInteger(
       env.CREDENTIAL_RATE_LIMIT_WINDOW,
       10,
       "CREDENTIAL_RATE_LIMIT_WINDOW",
     ),
-    credentialRateLimitMax: positiveInt(
+    credentialRateLimitMax: positiveInteger(
       env.CREDENTIAL_RATE_LIMIT_MAX,
       3,
       "CREDENTIAL_RATE_LIMIT_MAX",
     ),
-    changeEmailRateLimitWindow: positiveInt(
+    changeEmailRateLimitWindow: positiveInteger(
       env.CHANGE_EMAIL_RATE_LIMIT_WINDOW,
       900,
       "CHANGE_EMAIL_RATE_LIMIT_WINDOW",
     ),
-    changeEmailRateLimitMax: positiveInt(
+    changeEmailRateLimitMax: positiveInteger(
       env.CHANGE_EMAIL_RATE_LIMIT_MAX,
       10,
       "CHANGE_EMAIL_RATE_LIMIT_MAX",
@@ -138,7 +125,7 @@ export function readAuthEnv(env: EnvSource = process.env): AuthEnv {
     sessionExpiresIn: durationSeconds(env.SESSION_EXPIRES_IN, 60 * 60 * 24 * 7),
     sessionUpdateAge: durationSeconds(env.SESSION_UPDATE_AGE, 60 * 60 * 24),
     cookieCacheEnabled: envBoolean(env.COOKIE_CACHE_ENABLED, false),
-    cookieCacheMaxAge: positiveInt(
+    cookieCacheMaxAge: positiveInteger(
       env.COOKIE_CACHE_MAX_AGE,
       60 * 5,
       "COOKIE_CACHE_MAX_AGE",
@@ -146,18 +133,18 @@ export function readAuthEnv(env: EnvSource = process.env): AuthEnv {
     jwtEnabled: env.JWT_ENABLED === "true",
     jwtExpirationTime: env.JWT_EXPIRATION_TIME || "15m",
     jwtRotationInterval: env.JWT_ROTATION_INTERVAL
-      ? positiveInt(env.JWT_ROTATION_INTERVAL, 0, "JWT_ROTATION_INTERVAL")
+      ? positiveInteger(env.JWT_ROTATION_INTERVAL, 0, "JWT_ROTATION_INTERVAL")
       : undefined,
     requireEmailVerification: envBoolean(
       env.REQUIRE_EMAIL_VERIFICATION,
       isHardenedEnv(env.NODE_ENV),
     ),
-    accountPurgeGraceDays: positiveInt(
+    accountPurgeGraceDays: positiveInteger(
       env.ACCOUNT_PURGE_GRACE_DAYS,
       30,
       "ACCOUNT_PURGE_GRACE_DAYS",
     ),
-    deletionRequestRetentionDays: positiveInt(
+    deletionRequestRetentionDays: positiveInteger(
       env.DATA_DELETION_REQUEST_RETENTION_DAYS,
       365,
       "DATA_DELETION_REQUEST_RETENTION_DAYS",
