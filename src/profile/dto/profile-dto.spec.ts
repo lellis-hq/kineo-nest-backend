@@ -136,6 +136,61 @@ describe("Profile DTO security", () => {
         }).success,
       ).toBe(false);
     });
+
+    it("accepts the profile edit screen fields and turns availableFrom into a Date", () => {
+      const result = CreateProfileSchema.safeParse({
+        specialty: "GENERALIST",
+        profileType: "BOTH",
+        phone: "+33 6 12 34 56 78",
+        bio: "  Remplaçant polyvalent.  ",
+        availabilityStatus: "SOON",
+        availableFrom: "2026-02-01",
+        radiusKm: 50,
+        minRetrocession: 40,
+        clinicalActs: ["OMNIPRATIQUE", "EMPREINTE_OPTIQUE"],
+        software: ["Logosw"],
+        imagingEquipment: ["3Shape Trios"],
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.phone).toBe("+33 6 12 34 56 78");
+        expect(result.data.bio).toBe("Remplaçant polyvalent.");
+        expect(result.data.availableFrom).toEqual(
+          new Date("2026-02-01T00:00:00.000Z"),
+        );
+      }
+    });
+
+    it("rejects out-of-range or malformed practice-tooling values", () => {
+      const base = { specialty: "GENERALIST", profileType: "BOTH" } as const;
+      expect(
+        CreateProfileSchema.safeParse({ ...base, phone: "not a phone" })
+          .success,
+      ).toBe(false);
+      expect(
+        CreateProfileSchema.safeParse({ ...base, bio: "x".repeat(601) })
+          .success,
+      ).toBe(false);
+      expect(
+        CreateProfileSchema.safeParse({ ...base, radiusKm: 200 }).success,
+      ).toBe(false);
+      expect(
+        CreateProfileSchema.safeParse({ ...base, minRetrocession: 150 })
+          .success,
+      ).toBe(false);
+      expect(
+        CreateProfileSchema.safeParse({
+          ...base,
+          clinicalActs: ["IMPLANTOLOGIE_MASSUE"],
+        }).success,
+      ).toBe(false);
+      expect(
+        CreateProfileSchema.safeParse({
+          ...base,
+          software: Array.from({ length: 11 }, (_, i) => `Software ${i}`),
+        }).success,
+      ).toBe(false);
+    });
   });
 
   describe("UpdateProfileSchema", () => {

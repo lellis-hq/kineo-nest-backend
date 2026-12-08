@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { PaginationMetaSchema } from "../../common/pagination";
 import { createZodDto } from "../../common/zod-dto";
-import { ProfileType, Specialty } from "../../generated/prisma/enums";
+import {
+  AvailabilityStatus,
+  ClinicalAct,
+  ProfileType,
+  Specialty,
+} from "../../generated/prisma/enums";
 
 export const ProfileSchema = z.object({
   id: z.string(),
@@ -17,6 +22,15 @@ export const ProfileSchema = z.object({
   departmentCode: z.string().nullable(),
   latitude: z.number().nullable(),
   longitude: z.number().nullable(),
+  phone: z.string().nullable(),
+  bio: z.string().nullable(),
+  availabilityStatus: z.enum(AvailabilityStatus),
+  availableFrom: z.iso.datetime().nullable(),
+  radiusKm: z.number().int().nullable(),
+  minRetrocession: z.number().int().nullable(),
+  clinicalActs: z.array(z.enum(ClinicalAct)),
+  software: z.array(z.string()),
+  imagingEquipment: z.array(z.string()),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
@@ -26,6 +40,7 @@ export class Profile extends createZodDto(ProfileSchema) {}
 export const PublicProfileSchema = ProfileSchema.omit({
   rppsNumber: true,
   userId: true,
+  phone: true,
 });
 
 export class PublicProfile extends createZodDto(PublicProfileSchema) {}
