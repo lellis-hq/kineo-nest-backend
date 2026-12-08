@@ -44,6 +44,20 @@ describe("DEFAULT_NODE_ENV", () => {
     }
   });
 
+  it("accepts staging in the validation schema, where it is hardened", () => {
+    // `isHardenedEnv()` treats staging as production, but the schema's enum
+    // used to refuse it: a staging deployment failed validation at boot before
+    // any of that rule could apply.
+    const parsed = envValidationSchema.safeParse({
+      DATABASE_URL: "postgresql://u:p@localhost:5432/db",
+      BETTER_AUTH_SECRET: "s".repeat(64),
+      DELETION_PEPPER: "p".repeat(64),
+      NODE_ENV: "staging",
+    });
+
+    expect(parsed.success).toBe(true);
+  });
+
   it("still lets an explicit development or test through", () => {
     const previous = process.env.NODE_ENV;
 

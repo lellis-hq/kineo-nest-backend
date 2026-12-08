@@ -57,6 +57,10 @@ class AuthRateLimitShutdown implements OnApplicationShutdown {
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      // Reading process.env is slow, and the throttler and the email guard read
+      // configuration on every request. Caching the lookups is what the
+      // configuration guide recommends once ConfigService is on a hot path.
+      cache: true,
       load: [configuration],
       validationSchema: envValidationSchema,
     }),

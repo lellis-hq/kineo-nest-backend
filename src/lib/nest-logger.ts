@@ -9,8 +9,9 @@ import { ConsoleLogger } from "@nestjs/common";
  * keeps structured params at the root, matching how `logEvent` spreads its data,
  * so both producers emit the same shape.
  */
+// No `colors`: ConsoleLogger ignores them in JSON mode, and asking for them
+// only suggested the output was not plain JSON.
 export const nestLogger = new ConsoleLogger({
   json: true,
   flattenParams: true,
-  colors: true,
 });

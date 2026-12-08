@@ -2,6 +2,7 @@ import "dotenv/config";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { envBoolean } from "../config/env";
+import { optionalPositiveInteger } from "../config/parse";
 import { Prisma, PrismaClient } from "../generated/prisma/client";
 
 function resolveDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
@@ -26,17 +27,10 @@ function resolveDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
 export function resolvePoolMax(
   env: NodeJS.ProcessEnv = process.env,
 ): number | undefined {
-  const raw = (env.DATABASE_POOL_MAX ?? "").trim();
-  if (!raw) {
-    return undefined;
-  }
-  const parsed = Number(raw);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new Error(
-      `DATABASE_POOL_MAX must be a positive integer, got: ${raw}`,
-    );
-  }
-  return parsed;
+  return optionalPositiveInteger(
+    (env.DATABASE_POOL_MAX ?? "").trim(),
+    "DATABASE_POOL_MAX",
+  );
 }
 
 /**

@@ -22,35 +22,18 @@ async function bootstrap() {
     });
   }
 
+  // Let Nest own the signal handling: on SIGTERM/SIGINT/SIGHUP it runs
+  // onModuleDestroy, beforeApplicationShutdown and onApplicationShutdown in
+  // order, then terminates. `useProcessExit` keeps the exit code 0 the previous
+  // hand-rolled handlers produced instead of re-raising the signal. Registering
+  // the hooks ourselves is what the lifecycle documentation asks for, and it is
+  // also what the e2e harness does, so tests and production now take the same
+  // path.
+  app.enableShutdownHooks([], { useProcessExit: true });
+
   await app.listen(port, "0.0.0.0");
 
   console.log(`Server running at http://localhost:${port}`);
-
-  let isShuttingDown = false;
-
-  const shutdown = async (signal: string) => {
-    if (isShuttingDown) {
-      console.warn(
-        `\nShutdown already in progress (received ${signal}), ignoring.`,
-      );
-      return;
-    }
-
-    isShuttingDown = true;
-    console.log(`\nReceived ${signal}. Starting graceful shutdown...`);
-
-    try {
-      await app.close();
-      console.log("Graceful shutdown completed");
-      process.exit(0);
-    } catch (err) {
-      console.error("Error during graceful shutdown:", errorMessage(err));
-      process.exit(1);
-    }
-  };
-
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
 void bootstrap().catch((error) => {
