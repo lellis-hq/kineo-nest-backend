@@ -111,11 +111,20 @@ class AuthRateLimitShutdown implements OnApplicationShutdown {
   ],
   controllers: [AppController],
   providers: [
-    { provide: APP_PIPE, useClass: ZodValidationPipe },
-    { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },
-    { provide: APP_GUARD, useClass: TokenAwareThrottlerGuard },
-    { provide: APP_FILTER, useClass: HttpExceptionFilter },
+    // Registered as themselves first, then bound through `useExisting`.
+    // A `useClass` binding hides the instance behind the APP_* token, so a
+    // testing module can only override the token, never the class - the
+    // documented way to replace a globally registered enhancer is
+    // `overrideProvider(TheClass)` against a `useExisting` binding.
+    ZodValidationPipe,
+    ZodSerializerInterceptor,
+    TokenAwareThrottlerGuard,
+    HttpExceptionFilter,
     AuthRateLimitShutdown,
+    { provide: APP_PIPE, useExisting: ZodValidationPipe },
+    { provide: APP_INTERCEPTOR, useExisting: ZodSerializerInterceptor },
+    { provide: APP_GUARD, useExisting: TokenAwareThrottlerGuard },
+    { provide: APP_FILTER, useExisting: HttpExceptionFilter },
   ],
 })
 export class AppModule {}

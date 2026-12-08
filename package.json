@@ -52,7 +52,7 @@
     "@nestjs/schedule": "^12.0.1",
     "@nestjs/storage": "^0.0.5",
     "@nestjs/swagger": "^12.1.0",
-    "@nestjs/throttler": "^6.5.0",
+    "@nestjs/throttler": "^6.8.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@thallesp/nestjs-better-auth": "^2.8.0",

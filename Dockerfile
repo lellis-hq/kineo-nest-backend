@@ -15,9 +15,13 @@ COPY . .
 ARG DATABASE_URL=postgresql://generate:generate@localhost:5432/generate
 RUN bunx --bun prisma generate && bun run build
 
-# Only what a running server needs: no devDependencies, no source, no build
-# toolchain. The process runs as `bun` rather than root, so a compromise of the
-# application is not a compromise of the container.
+# No source and no build toolchain: only the compiled output, the Prisma files
+# and the node_modules copied from the build stage. That tree still holds the
+# devDependencies installed there - the `prisma` CLI among them, which the
+# entrypoint needs for `migrate deploy` - so this image is not devDependency-free;
+# pruning it is a separate change that has to move the migration out first. The
+# process runs as `bun` rather than root, so a compromise of the application is
+# not a compromise of the container.
 FROM oven/bun:1.4.2-alpine
 WORKDIR /usr/src/app
 

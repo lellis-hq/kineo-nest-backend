@@ -17,7 +17,7 @@ All settings come from environment variables, with `.env.example` as the referen
 | `TRUSTED_ORIGINS` | `http://localhost:3001` | CORS allowlist |
 | `SHADOW_DATABASE_URL` | - | Throwaway database used by `db:check`; emptied on every run |
 | `TEST_DATABASE_ADMIN_URL` | - | Admin URL used by e2e suites to create and drop their own databases |
-| `HEALTH_DEEP_TOKEN` | unset | Enables `/health?deep=1&token=...`; without it, `/health` is liveness only |
+| `HEALTH_DEEP_TOKEN` | unset | Enables `/health?deep=1`, with the token in `Authorization: Bearer` or `X-Health-Token` (`?token=` deprecated); without it, `/health` is liveness only |
 | `DATABASE_POOL_MAX` | pg default (10) | Ceiling of the pool shared by the app and better-auth |
 | `PRISMA_LOG_QUERIES` | `false` | Diagnostic only: one line per statement |
 
