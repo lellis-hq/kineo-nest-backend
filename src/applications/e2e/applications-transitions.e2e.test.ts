@@ -33,8 +33,10 @@ import {
   shutdownApp,
   signIn,
 } from "../../common/e2e/harness";
+import { deriveListingStatus } from "../../common/listing-status";
 import { REFUSAL_CODES } from "../../common/refusal";
 import type { ReplacementListing } from "../../generated/prisma/client";
+import { project } from "../domain/application-decision";
 
 // The quota test counts against a cap that has to hold in every environment,
 // the developer's `.env` included: set before the app is imported and its
@@ -955,5 +957,203 @@ describe("cancelling a withdrawal", () => {
       .set("Cookie", candidateCookies);
     expect(restored.status).toBe(200);
     expect(restored.body).toMatchObject({ status: "SHORTLISTED" });
+  });
+});
+
+async function eventsOf(applicationId: string) {
+  return fx.prisma.applicationEvent.findMany({
+    where: { applicationId },
+    orderBy: { version: "asc" },
+  });
+}
+
+async function expectListingMatchesFacts(listingId: string) {
+  const listing = await fx.prisma.replacementListing.findUniqueOrThrow({
+    where: { id: listingId },
+  });
+  const [activeApplications, activePlacements] = await Promise.all([
+    fx.prisma.application.count({
+      where: {
+        listingId,
+        status: { in: ["PENDING", "SHORTLISTED"] },
+      },
+    }),
+    fx.prisma.placement.count({
+      where: { listingId, status: "ACTIVE" },
+    }),
+  ]);
+
+  expect(listing.status).toBe(
+    deriveListingStatus({
+      current: listing.status,
+      activeApplications,
+      maxApplications: listing.maxApplications,
+      hasActivePlacement: activePlacements > 0,
+      closedAt: listing.closedAt,
+      cancelledAt: listing.cancelledAt,
+    }),
+  );
+}
+
+describe("the event registry", () => {
+  it("journals every transition with contiguous versions and a replayable stream", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    const act = (path: string, body?: Record<string, unknown>) =>
+      request(fx.baseUrl)
+        .patch(`/applications/${application.id}/${path}`)
+        .set("Cookie", world.ownerCookies)
+        .send(body ?? {})
+        .expect(200);
+
+    await act("shortlist");
+    await act("reopen");
+    await act("reject", { rejectionReason: "No fit" });
+    await act("reopen");
+
+    const events = await eventsOf(application.id);
+    expect(events.map((event) => event.version)).toEqual([1, 2, 3, 4]);
+    expect(events.map((event) => event.command)).toEqual([
+      "SHORTLIST",
+      "REOPEN",
+      "REJECT",
+      "REOPEN",
+    ]);
+    expect(events.map((event) => event.toStatus)).toEqual([
+      "SHORTLISTED",
+      "PENDING",
+      "REJECTED",
+      "PENDING",
+    ]);
+    expect(events.every((event) => event.actor === "PRACTICE")).toBe(true);
+    expect(events[2]?.fromStatus).toBe("PENDING");
+
+    const row = await fx.prisma.application.findUniqueOrThrow({
+      where: { id: application.id },
+    });
+    const projection = project(events);
+    expect(projection).toMatchObject({
+      status: row.status,
+      decisionSource: row.decisionSource,
+      rejectionReason: row.rejectionReason,
+      withdrawnReason: row.withdrawnReason,
+      placementActive: false,
+    });
+  });
+
+  it("offers exactly the actions the row can take", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    const read = () =>
+      request(fx.baseUrl)
+        .get(`/applications/${application.id}`)
+        .set("Cookie", world.ownerCookies)
+        .expect(200);
+
+    const pending = await read();
+    expect(pending.body.availableActions).toEqual(
+      expect.arrayContaining(["SHORTLIST", "ACCEPT", "REJECT"]),
+    );
+    expect(pending.body.availableActions).not.toContain("REOPEN");
+
+    await request(fx.baseUrl)
+      .patch(`/applications/${application.id}/shortlist`)
+      .set("Cookie", world.ownerCookies)
+      .expect(200);
+
+    const shortlisted = await read();
+    expect(shortlisted.body.availableActions).toEqual(
+      expect.arrayContaining(["ACCEPT", "REJECT", "REOPEN"]),
+    );
+    expect(shortlisted.body.availableActions).not.toContain("SHORTLIST");
+  });
+
+  it("journals the platform rejection when the listing leaves circulation", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await request(fx.baseUrl)
+      .patch(`/replacement-listings/${world.listing.id}/close`)
+      .set("Cookie", world.ownerCookies)
+      .expect(200);
+
+    const events = await eventsOf(application.id);
+    expect(events.at(-1)).toMatchObject({
+      command: "LISTING_ENDED",
+      actor: "PLATFORM",
+      fromStatus: "PENDING",
+      toStatus: "REJECTED",
+      reason: PLATFORM_REJECTION_REASONS.listingWithdrawn,
+    });
+    await expectListingMatchesFacts(world.listing.id);
+  });
+});
+
+describe("two acceptances racing", () => {
+  it("keeps exactly one placement and one winner", async () => {
+    const world = await seedWorld();
+    const first = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "SHORTLISTED",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const second = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateBProfileId,
+        status: "SHORTLISTED",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    const [firstAnswer, secondAnswer] = await Promise.all([
+      request(fx.baseUrl)
+        .patch(`/applications/${first.id}/accept`)
+        .set("Cookie", world.ownerCookies)
+        .then((response) => response.status),
+      request(fx.baseUrl)
+        .patch(`/applications/${second.id}/accept`)
+        .set("Cookie", world.ownerCookies)
+        .then((response) => response.status),
+    ]);
+
+    expect([firstAnswer, secondAnswer].sort()).toEqual([200, 400]);
+
+    const placements = await fx.prisma.placement.count({
+      where: { listingId: world.listing.id, status: "ACTIVE" },
+    });
+    expect(placements).toBe(1);
+    await expectListingMatchesFacts(world.listing.id);
   });
 });
