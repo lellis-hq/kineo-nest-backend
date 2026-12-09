@@ -84,18 +84,45 @@ function readTrustProxy(env: NodeJS.ProcessEnv): {
   return { enabled: envBoolean(raw, false), implied: false };
 }
 
-function configuration() {
-  const trustProxy = readTrustProxy(process.env);
-  const idempotencyKeys = (process.env.IDEMPOTENCY_KEYS ?? "")
-    .split(",")
-    .map((key) => key.trim())
-    .filter(Boolean);
+/**
+ * The AES keys sealing stored idempotency receipts: comma-separated, or a JSON
+ * array when a key itself contains a comma. Each key is at least 32 characters.
+ */
+function readIdempotencyKeys(raw: string | undefined): string[] {
+  const value = (raw ?? "").trim();
+  if (!value) return [];
 
-  if (idempotencyKeys.some((key) => key.length < 32)) {
+  let keys: string[];
+  if (value.startsWith("[")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      throw new Error("IDEMPOTENCY_KEYS must be a JSON array of strings");
+    }
+    if (
+      !Array.isArray(parsed) ||
+      parsed.some((key) => typeof key !== "string")
+    ) {
+      throw new Error("IDEMPOTENCY_KEYS must be a JSON array of strings");
+    }
+    keys = parsed;
+  } else {
+    keys = value.split(",");
+  }
+
+  const normalized = keys.map((key) => key.trim()).filter(Boolean);
+  if (normalized.some((key) => key.length < 32)) {
     throw new Error(
       "Every IDEMPOTENCY_KEYS entry must be at least 32 characters",
     );
   }
+  return normalized;
+}
+
+function configuration() {
+  const trustProxy = readTrustProxy(process.env);
+  const idempotencyKeys = readIdempotencyKeys(process.env.IDEMPOTENCY_KEYS);
 
   return {
     // ---- Env ----

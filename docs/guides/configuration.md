@@ -105,7 +105,7 @@ Decision routes require an `Idempotency-Key` header. Records live in the `idempo
 
 | Variable | Default | Notes |
 |---|---|---|
-| `IDEMPOTENCY_KEYS` | unset | Comma-separated AES keys, at least 32 characters each, sealing the stored responses. Unset keeps them plaintext. The first key seals, every key opens, so rotate by prepending a new one. |
+| `IDEMPOTENCY_KEYS` | unset | AES keys, at least 32 characters each, sealing the stored responses; comma-separated, or a JSON array when a key contains a comma. Unset keeps them plaintext. The first key seals, every key opens, so rotate by prepending a new one. |
 
 > **Warning** - Back up `IDEMPOTENCY_KEYS` with the database. A record that cannot be opened fails closed with a `500` until it expires; it is never re-executed.
 
