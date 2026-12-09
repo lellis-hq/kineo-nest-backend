@@ -219,7 +219,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/shortlist")
-  @Idempotent()
+  @Idempotent({ required: true })
   @ApiOperation({ summary: "Shortlist a pending application" })
   @ApiBadRequest("Application is not pending")
   @ApiResponse({
@@ -233,7 +233,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/accept")
-  @Idempotent()
+  @Idempotent({ required: true })
   @ApiOperation({
     summary:
       "Accept an application, filling the listing and rejecting other candidates",
@@ -250,7 +250,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/reject")
-  @Idempotent()
+  @Idempotent({ required: true })
   @ApiOperation({ summary: "Reject an application" })
   @ApiBadRequest("Application cannot be rejected in its current status")
   @ApiResponse({
@@ -268,7 +268,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/reopen")
-  @Idempotent()
+  @Idempotent({ required: true })
   @ApiOperation({ summary: "Reopen a rejected application" })
   @ApiBadRequest("Application cannot be reopened in its current status")
   @ApiResponse({
@@ -282,7 +282,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/withdraw")
-  @Idempotent()
+  @Idempotent({ required: true })
   @ApiOperation({ summary: "Withdraw your own application" })
   @ApiBadRequest("Application cannot be withdrawn in its current status")
   @ApiResponse({
@@ -300,7 +300,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/cancel-placement")
-  @Idempotent()
+  @Idempotent({ required: true })
   @ApiOperation({ summary: "Cancel the placement of an accepted application" })
   @ApiBadRequest("Application has no active placement")
   @ApiResponse({
@@ -318,7 +318,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/cancel-withdrawal")
-  @Idempotent()
+  @Idempotent({ required: true })
   @ApiOperation({ summary: "Cancel your own withdrawal" })
   @ApiBadRequest("Application has not been withdrawn")
   @ApiResponse({

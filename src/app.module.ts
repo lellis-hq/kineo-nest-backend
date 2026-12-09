@@ -105,9 +105,17 @@ class AuthRateLimitShutdown implements OnApplicationShutdown {
     DataLifecycleModule,
     FilesModule,
     HealthModule,
-    IdempotencyModule.forRoot({
-      scope: (req: { session?: { user?: { id?: string } } | null }) =>
-        req.session?.user?.id ?? "anonymous",
+    IdempotencyModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const keys = config.get<string[]>("idempotency.keys", []);
+        return {
+          scope: (req: { session?: { user?: { id?: string } } | null }) =>
+            req.session?.user?.id ?? "anonymous",
+          ...(keys.length > 0 ? { encryption: { keys } } : {}),
+        };
+      },
     }),
   ],
   controllers: [AppController],

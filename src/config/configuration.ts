@@ -86,6 +86,16 @@ function readTrustProxy(env: NodeJS.ProcessEnv): {
 
 function configuration() {
   const trustProxy = readTrustProxy(process.env);
+  const idempotencyKeys = (process.env.IDEMPOTENCY_KEYS ?? "")
+    .split(",")
+    .map((key) => key.trim())
+    .filter(Boolean);
+
+  if (idempotencyKeys.some((key) => key.length < 32)) {
+    throw new Error(
+      "Every IDEMPOTENCY_KEYS entry must be at least 32 characters",
+    );
+  }
 
   return {
     // ---- Env ----
@@ -298,6 +308,12 @@ function configuration() {
     // Unset means there is no deep probe: `/health` answers liveness only.
     health: {
       deepToken: (process.env.HEALTH_DEEP_TOKEN ?? "").trim() || undefined,
+    },
+
+    // ---- Idempotency receipts ----
+    // Empty keeps the stored responses in plaintext; each key is 32+ chars.
+    idempotency: {
+      keys: idempotencyKeys,
     },
 
     // ---- Auth ----
@@ -639,6 +655,10 @@ export const envValidationSchema = z
 
     // Unset means there is no deep health probe.
     HEALTH_DEEP_TOKEN: z.string().min(16).optional(),
+
+    // Comma-separated AES keys for stored idempotency receipts. Unset means
+    // plaintext; each entry must be at least 32 characters.
+    IDEMPOTENCY_KEYS: z.string().optional(),
 
     // ---- File storage (official @nestjs/storage drivers) ----
     STORAGE_DRIVER: z.enum(["local", "s3"]).optional(),
