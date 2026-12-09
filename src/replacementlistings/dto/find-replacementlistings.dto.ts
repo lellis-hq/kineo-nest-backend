@@ -12,6 +12,20 @@ import { createZodDto } from "../../common/zod-dto";
 import { ListingStatus, Specialty } from "../../generated/prisma/enums";
 
 /**
+ * One or several listing statuses, as `status=OPEN` or `status=OPEN,FULL`.
+ */
+const ListingStatusQuery = z.preprocess(
+  (value) =>
+    typeof value === "string"
+      ? value
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean)
+      : value,
+  z.array(z.enum(ListingStatus)).min(1).optional(),
+);
+
+/**
  * `lat`, `lng` and `radiusKm` are one filter, not three optional ones.
  */
 function refineGeoFilters(
@@ -104,12 +118,9 @@ const listingFilterShape = {
       "Free-text match on the posting's title and description, case-insensitive",
     ),
   urgent: BooleanQueryParam.optional().describe("Filter urgent listings only"),
-  status: z
-    .enum(ListingStatus)
-    .optional()
-    .describe(
-      "Filter by status. Only meaningful on the caller's own listings: the public feed is always the applicable set, OPEN and IN_DISCUSSION.",
-    ),
+  status: ListingStatusQuery.describe(
+    "Filter by status, comma-separated for several. Only meaningful on the caller's own listings: the public feed is always the applicable set, OPEN and IN_DISCUSSION.",
+  ),
   startDateFrom: z.iso
     .datetime()
     .optional()

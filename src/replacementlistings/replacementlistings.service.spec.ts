@@ -408,7 +408,7 @@ describe("ReplacementlistingsService", () => {
 
       // « Your next replacement » does not change because the list happens to be
       // filtered on the bucket the next one is not in.
-      await service.findMine("user-1", { ...page, status: "CANCELLED" });
+      await service.findMine("user-1", { ...page, status: ["CANCELLED"] });
 
       const where = calls[0]?.where as {
         createdById: string;

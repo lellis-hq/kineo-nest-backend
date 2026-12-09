@@ -594,7 +594,7 @@ export class ReplacementlistingsService {
     }
 
     return {
-      status: filters.status,
+      status: filters.status?.length ? { in: filters.status } : undefined,
       specialty: filters.specialty,
       urgent: filters.urgent,
       ...(practiceIds ? { practiceId: { in: practiceIds } } : {}),

@@ -179,9 +179,33 @@ describe("ReplacementListing DTO security", () => {
     });
 
     it("accepts a status, which is what buckets the owner's own listings", () => {
+      const result = FindReplacementListingsSchema.safeParse({
+        status: "OPEN",
+      });
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.data.status).toEqual(["OPEN"]);
+    });
+
+    it("accepts several statuses, comma-separated or repeated", () => {
+      const comma = FindReplacementListingsSchema.safeParse({
+        status: "OPEN,FULL",
+      });
+      expect(comma.success).toBe(true);
+      if (comma.success) expect(comma.data.status).toEqual(["OPEN", "FULL"]);
+
+      const repeated = FindReplacementListingsSchema.safeParse({
+        status: ["OPEN", "FULL"],
+      });
+      expect(repeated.success).toBe(true);
+      if (repeated.success) {
+        expect(repeated.data.status).toEqual(["OPEN", "FULL"]);
+      }
+    });
+
+    it("rejects an empty status list", () => {
       expect(
-        FindReplacementListingsSchema.safeParse({ status: "OPEN" }).success,
-      ).toBe(true);
+        FindReplacementListingsSchema.safeParse({ status: "" }).success,
+      ).toBe(false);
     });
 
     it("accepts known filters", () => {
