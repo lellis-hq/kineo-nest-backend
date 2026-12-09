@@ -763,6 +763,7 @@ describe("ApplicationsService", () => {
       const prisma = {
         profile: { findUnique: async () => ({ id: profileId }) },
         replacementListing: { findUnique: async () => listing },
+        placement: { count: async () => 0 },
         application: {
           findMany: async (args: { where: unknown; orderBy: unknown }) => {
             reads.where = args.where;

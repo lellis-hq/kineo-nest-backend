@@ -252,7 +252,7 @@ export class ApplicationsService {
     const { page, limit, skip } = paginate(filters);
     const where = { listingId, status: filters.status };
 
-    const [data, total, counts] = await Promise.all([
+    const [data, total, counts, activePlacements] = await Promise.all([
       this.prisma.application.findMany({
         where,
         skip,
@@ -268,6 +268,9 @@ export class ApplicationsService {
       }),
       this.prisma.application.count({ where }),
       this.countApplicationsByStatus({ listingId }),
+      this.prisma.placement.count({
+        where: { listingId, status: "ACTIVE" },
+      }),
     ]);
 
     const guardContext: DecisionContext = {
@@ -278,7 +281,7 @@ export class ApplicationsService {
         cancelledAt: listing.cancelledAt,
         activeApplications: (counts.PENDING ?? 0) + (counts.SHORTLISTED ?? 0),
         maxApplications: listing.maxApplications,
-        activePlacement: listing.status === "FILLED",
+        activePlacement: activePlacements > 0,
       },
       siblings: [],
       rejectedByPlacement: [],
@@ -429,12 +432,17 @@ export class ApplicationsService {
             select: { payload: true },
           })
         : null;
-    const activeApplications = await this.prisma.application.count({
-      where: {
-        listingId: application.listingId,
-        status: { in: ACTIVE_APPLICATION_STATUSES },
-      },
-    });
+    const [activeApplications, activePlacements] = await Promise.all([
+      this.prisma.application.count({
+        where: {
+          listingId: application.listingId,
+          status: { in: ACTIVE_APPLICATION_STATUSES },
+        },
+      }),
+      this.prisma.placement.count({
+        where: { listingId: application.listingId, status: "ACTIVE" },
+      }),
+    ]);
 
     return {
       ...toApplicationDto(application),
@@ -460,7 +468,7 @@ export class ApplicationsService {
             cancelledAt: application.listing.cancelledAt,
             activeApplications,
             maxApplications: application.listing.maxApplications,
-            activePlacement: application.listing.status === "FILLED",
+            activePlacement: activePlacements > 0,
           },
           siblings: [],
           rejectedByPlacement: [],
@@ -725,12 +733,6 @@ export class ApplicationsService {
     actor: ApplicationActor,
   ) {
     const commandId = randomUUID();
-    const seen = await tx.applicationEvent.findUnique({ where: { commandId } });
-    if (seen) {
-      return tx.application.findUniqueOrThrow({
-        where: { id: application.id },
-      });
-    }
 
     const listing = await tx.replacementListing.findUnique({
       where: { id: application.listingId },
