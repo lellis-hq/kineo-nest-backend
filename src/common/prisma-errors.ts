@@ -15,3 +15,14 @@ export function isRecordNotFound(error: unknown): boolean {
     error.code === "P2025"
   );
 }
+
+/**
+ * Whether a write lost a race on a unique constraint: a row with the same key
+ * was committed by another transaction first.
+ */
+export function isUniqueConstraint(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  );
+}

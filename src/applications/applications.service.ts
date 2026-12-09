@@ -14,7 +14,7 @@ import {
   recalcListingStatus,
 } from "../common/listing-status";
 import { paginate, paginationMeta } from "../common/pagination";
-import { isRecordNotFound } from "../common/prisma-errors";
+import { isRecordNotFound, isUniqueConstraint } from "../common/prisma-errors";
 import { getOwnedProfile, getOwnedProfileId } from "../common/profile-lookup";
 import { REFUSAL_CODES, refusal } from "../common/refusal";
 import { runSerializableTransaction } from "../common/serializable-transaction";
@@ -882,15 +882,22 @@ export class ApplicationsService {
     const now = new Date();
 
     if (decision.createPlacement) {
-      await tx.placement.create({
-        data: {
-          id: decision.createPlacement.id,
-          applicationId: decision.createPlacement.applicationId,
-          listingId: decision.createPlacement.listingId,
-          status: "ACTIVE",
-          acceptedAt: now,
-        },
-      });
+      try {
+        await tx.placement.create({
+          data: {
+            id: decision.createPlacement.id,
+            applicationId: decision.createPlacement.applicationId,
+            listingId: decision.createPlacement.listingId,
+            status: "ACTIVE",
+            acceptedAt: now,
+          },
+        });
+      } catch (error) {
+        if (isUniqueConstraint(error)) {
+          throw refusalFor("LISTING_NOT_ACCEPTING");
+        }
+        throw error;
+      }
     }
     if (decision.cancelPlacement) {
       await tx.placement.update({
@@ -907,20 +914,27 @@ export class ApplicationsService {
       null;
 
     for (const [index, planned] of decision.events.entries()) {
-      await recordApplicationEvent(tx, {
-        applicationId: planned.applicationId,
-        command: planned.command,
-        fromStatus: planned.fromStatus,
-        toStatus: planned.toStatus,
-        actor: planned.actor,
-        decisionSource: planned.decisionSource,
-        reason: planned.reason,
-        payload: planned.payload,
-        commandId:
-          index === 0
-            ? commandId
-            : `${commandId}:${planned.applicationId}:${planned.command}`,
-      });
+      try {
+        await recordApplicationEvent(tx, {
+          applicationId: planned.applicationId,
+          command: planned.command,
+          fromStatus: planned.fromStatus,
+          toStatus: planned.toStatus,
+          actor: planned.actor,
+          decisionSource: planned.decisionSource,
+          reason: planned.reason,
+          payload: planned.payload,
+          commandId:
+            index === 0
+              ? commandId
+              : `${commandId}:${planned.applicationId}:${planned.command}`,
+        });
+      } catch (error) {
+        if (isUniqueConstraint(error)) {
+          throw refusalFor(commandRefusal(command.type));
+        }
+        throw error;
+      }
       try {
         const row = await tx.application.update({
           where: {

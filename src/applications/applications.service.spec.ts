@@ -96,6 +96,62 @@ describe("ApplicationsService", () => {
     });
   });
 
+  it("turns a placement uniqueness race into a refusal", async () => {
+    const application = {
+      id: "application-1",
+      listingId: "listing-1",
+      applicantId: "applicant-1",
+      status: "SHORTLISTED",
+      rejectionReason: null,
+      withdrawnReason: null,
+      viewedAt: null,
+      respondedAt: new Date(),
+      createdAt: new Date("2026-08-20T08:00:00.000Z"),
+      updatedAt: new Date("2026-08-20T08:00:00.000Z"),
+    };
+    const transactionClient = {
+      profile: { findUnique: async () => ({ id: "owner-1" }) },
+      application: {
+        findUnique: async () => application,
+        findMany: async () => [],
+        count: async () => 1,
+      },
+      applicationEvent: { findFirst: async () => null },
+      placement: {
+        findUnique: async () => null,
+        count: async () => 0,
+        create: async () => {
+          throw new Prisma.PrismaClientKnownRequestError("duplicate", {
+            code: "P2002",
+            clientVersion: "test",
+          });
+        },
+      },
+      replacementListing: {
+        findUnique: async () => ({
+          id: "listing-1",
+          createdById: "owner-1",
+          status: "OPEN",
+          closedAt: null,
+          cancelledAt: null,
+          maxApplications: null,
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: async (
+        operation: (tx: typeof transactionClient) => unknown,
+      ) => operation(transactionClient),
+    } as unknown as PrismaService;
+    const service = new ApplicationsService(prisma, {
+      get: () => undefined,
+    } as unknown as ConfigService);
+
+    await expect(
+      service.accept("application-1", "owner-user-1"),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it("rejects an application and keeps the listing open", async () => {
     const application = {
       id: "application-2",
