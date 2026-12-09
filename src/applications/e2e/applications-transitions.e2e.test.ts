@@ -1300,5 +1300,15 @@ describe("idempotent decisions", () => {
 
     const events = await eventsOf(application.id);
     expect(events).toHaveLength(1);
+
+    const owner = await fx.prisma.profile.findUniqueOrThrow({
+      where: { id: world.ownerProfileId },
+      select: { userId: true },
+    });
+    const record = await fx.prisma.idempotencyKey.findFirst({
+      where: { key: { endsWith: key } },
+      select: { key: true },
+    });
+    expect(record?.key.startsWith(`${owner.userId}:`)).toBe(true);
   });
 });
