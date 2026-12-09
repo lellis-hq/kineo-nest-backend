@@ -878,6 +878,10 @@ async function main() {
     // listing seeded as FILLED gets its acceptance on the first candidate.
     let hasAccepted = false;
     const wantsAccepted = listing.status === ListingStatus.FILLED;
+    const isClosedListing =
+      listing.status === ListingStatus.CLOSED ||
+      listing.status === ListingStatus.CLOSED_NO_CANDIDATE ||
+      listing.status === ListingStatus.CANCELLED;
 
     for (const applicant of shuffle(eligibleApplicants).slice(
       0,
@@ -893,6 +897,19 @@ async function main() {
               ApplicationStatus.REJECTED,
             ])
           : ApplicationStatus.ACCEPTED;
+      }
+      if (isClosedListing && status === ApplicationStatus.PENDING) {
+        status = ApplicationStatus.REJECTED;
+      }
+      if (isClosedListing && status === ApplicationStatus.SHORTLISTED) {
+        status = ApplicationStatus.REJECTED;
+      }
+      if (
+        (listing.status === ListingStatus.CLOSED_NO_CANDIDATE ||
+          listing.status === ListingStatus.CANCELLED) &&
+        status === ApplicationStatus.ACCEPTED
+      ) {
+        status = ApplicationStatus.REJECTED;
       }
       if (status === ApplicationStatus.ACCEPTED) {
         hasAccepted = true;
