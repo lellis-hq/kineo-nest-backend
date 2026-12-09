@@ -1247,8 +1247,7 @@ export class ReplacementlistingsService {
         // same event.
         if (
           MANUAL_LISTING_STATUSES.includes(listing.status) ||
-          (isTerminalListingStatus(listing.status) &&
-            listing.status !== "FILLED")
+          isTerminalListingStatus(listing.status)
         ) {
           throw refusal(
             REFUSAL_CODES.listingNotCloseable,

@@ -119,7 +119,7 @@ const listingFilterShape = {
     ),
   urgent: BooleanQueryParam.optional().describe("Filter urgent listings only"),
   status: ListingStatusQuery.describe(
-    "Filter by status, comma-separated for several. Only meaningful on the caller's own listings: the public feed is always the applicable set, OPEN and IN_DISCUSSION.",
+    "Filter by status, comma-separated for several. Only meaningful on the caller's own listings: the public feed is always the applicable set, OPEN.",
   ),
   startDateFrom: z.iso
     .datetime()

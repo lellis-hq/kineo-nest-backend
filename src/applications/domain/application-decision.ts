@@ -130,9 +130,7 @@ function isListingEnded(listing: ListingContext): boolean {
   return (
     Boolean(listing.cancelledAt) ||
     Boolean(listing.closedAt) ||
-    ["FILLED", "CLOSED", "CLOSED_NO_CANDIDATE", "CANCELLED"].includes(
-      listing.status,
-    )
+    ["FILLED", "CLOSED", "CANCELLED"].includes(listing.status)
   );
 }
 
@@ -140,7 +138,7 @@ function isListingClosed(listing: ListingContext): boolean {
   return (
     Boolean(listing.cancelledAt) ||
     Boolean(listing.closedAt) ||
-    ["CLOSED", "CLOSED_NO_CANDIDATE", "CANCELLED"].includes(listing.status)
+    ["CLOSED", "CANCELLED"].includes(listing.status)
   );
 }
 
