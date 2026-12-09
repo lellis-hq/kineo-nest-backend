@@ -145,7 +145,7 @@ function isListingClosed(listing: ListingContext): boolean {
 }
 
 function isListingApplicable(listing: ListingContext): boolean {
-  return listing.status === "OPEN" || listing.status === "IN_DISCUSSION";
+  return listing.status === "OPEN";
 }
 
 function event(

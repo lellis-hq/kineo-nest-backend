@@ -165,7 +165,10 @@ export async function anonymizeAccount(
   // leaves circulation: nobody can answer a posting whose author is gone, and
   // a scrubbed title alone would leave it findable anyway.
   const circulatingListingIds = listings
-    .filter((listing) => !isTerminalListingStatus(listing.status))
+    .filter(
+      (listing) =>
+        !isTerminalListingStatus(listing.status) && listing.status !== "FILLED",
+    )
     .map((listing) => listing.id);
 
   if (circulatingListingIds.length > 0) {
@@ -176,7 +179,8 @@ export async function anonymizeAccount(
         description: ANONYMIZED_DESCRIPTION,
         startDate: ANONYMIZED_DATE,
         endDate: ANONYMIZED_DATE,
-        status: "CLOSED_NO_CANDIDATE",
+        status: "CLOSED",
+        closedAt: new Date(),
         urgent: false,
       },
     });
@@ -190,7 +194,10 @@ export async function anonymizeAccount(
   // protected placement too: the placement stays, the erased person's text
   // does not.
   const sealedListingIds = listings
-    .filter((listing) => isTerminalListingStatus(listing.status))
+    .filter(
+      (listing) =>
+        isTerminalListingStatus(listing.status) || listing.status === "FILLED",
+    )
     .map((listing) => listing.id);
 
   if (sealedListingIds.length > 0) {

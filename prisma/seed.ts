@@ -755,13 +755,11 @@ async function main() {
     ListingStatus.OPEN,
     ListingStatus.OPEN,
     ListingStatus.OPEN,
-    ListingStatus.IN_DISCUSSION,
-    ListingStatus.IN_DISCUSSION,
-    ListingStatus.FULL,
+    ListingStatus.OPEN,
+    ListingStatus.FILLED,
     ListingStatus.FILLED,
     ListingStatus.DRAFT,
     ListingStatus.CLOSED,
-    ListingStatus.CLOSED_NO_CANDIDATE,
     ListingStatus.CANCELLED,
   ];
 
@@ -881,7 +879,6 @@ async function main() {
     const wantsAccepted = listing.status === ListingStatus.FILLED;
     const isClosedListing =
       listing.status === ListingStatus.CLOSED ||
-      listing.status === ListingStatus.CLOSED_NO_CANDIDATE ||
       listing.status === ListingStatus.CANCELLED;
 
     for (const applicant of shuffle(eligibleApplicants).slice(
@@ -906,8 +903,7 @@ async function main() {
         status = ApplicationStatus.REJECTED;
       }
       if (
-        (listing.status === ListingStatus.CLOSED_NO_CANDIDATE ||
-          listing.status === ListingStatus.CANCELLED) &&
+        listing.status === ListingStatus.CANCELLED &&
         status === ApplicationStatus.ACCEPTED
       ) {
         status = ApplicationStatus.REJECTED;
@@ -1061,7 +1057,7 @@ async function main() {
   await prisma.replacementListing.updateMany({
     where: {
       status: {
-        in: [ListingStatus.CLOSED, ListingStatus.CLOSED_NO_CANDIDATE],
+        in: [ListingStatus.CLOSED],
       },
       closedAt: null,
     },
@@ -1109,7 +1105,6 @@ async function main() {
     const status = deriveListingStatus({
       current: listing.status,
       activeApplications: activeByListing.get(listing.id) ?? 0,
-      maxApplications: listing.maxApplications,
       hasActivePlacement: (placementsByListing.get(listing.id) ?? 0) > 0,
       closedAt: listing.closedAt,
       cancelledAt: listing.cancelledAt,

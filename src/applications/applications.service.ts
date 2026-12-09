@@ -206,7 +206,6 @@ export class ApplicationsService {
               status: deriveListingStatus({
                 current: listing.status,
                 activeApplications: activeListingCount + 1,
-                maxApplications: listing.maxApplications,
               }),
             },
           });

@@ -1142,7 +1142,10 @@ export class ReplacementlistingsService {
       async (tx) => {
         const listing = await this.assertOwnershipWith(tx, id, userId);
 
-        if (isTerminalListingStatus(listing.status)) {
+        if (
+          isTerminalListingStatus(listing.status) ||
+          listing.status === "FILLED"
+        ) {
           throw refusal(
             REFUSAL_CODES.listingNotModifiable,
             "This listing can no longer be modified",
@@ -1298,7 +1301,10 @@ export class ReplacementlistingsService {
         // placement that was agreed with a candidate; cancelling it would leave
         // that candidate holding a replacement on a posting that no longer
         // exists, which is why it has to be closed instead.
-        if (isTerminalListingStatus(listing.status)) {
+        if (
+          isTerminalListingStatus(listing.status) ||
+          listing.status === "FILLED"
+        ) {
           throw refusal(
             REFUSAL_CODES.listingAlreadyClosed,
             listing.status === "FILLED"

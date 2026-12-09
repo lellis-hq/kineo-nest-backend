@@ -164,11 +164,8 @@ enum PlacementStatus {
 enum ListingStatus {
   DRAFT
   OPEN
-  IN_DISCUSSION
-  FULL
   FILLED
   CLOSED
-  CLOSED_NO_CANDIDATE
   CANCELLED
 }
 
