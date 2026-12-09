@@ -24,6 +24,7 @@ export const REFUSAL_CODES = {
   applicationNotShortlistable: "APPLICATION_NOT_SHORTLISTABLE",
   applicationNotAcceptable: "APPLICATION_NOT_ACCEPTABLE",
   applicationNotRejectable: "APPLICATION_NOT_REJECTABLE",
+  applicationNotReopenable: "APPLICATION_NOT_REOPENABLE",
   applicationNotWithdrawable: "APPLICATION_NOT_WITHDRAWABLE",
   applicationNotListingOwner: "APPLICATION_NOT_LISTING_OWNER",
   applicationListingNotAccepting: "APPLICATION_LISTING_NOT_ACCEPTING",

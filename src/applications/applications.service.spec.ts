@@ -1051,6 +1051,85 @@ describe("ApplicationsService", () => {
       expect(writes).toHaveLength(0);
     });
 
+    describe("reopening", () => {
+      const rejected = {
+        ...readable,
+        status: "REJECTED",
+        rejectionReason: "No fit",
+        respondedAt: new Date("2026-08-21T08:00:00.000Z"),
+      };
+
+      it("puts a rejected application back in the queue and records it", async () => {
+        const { writes, events, service } = serviceFor("owner-1", rejected);
+
+        const result = await service.reopen("application-1", "user-1");
+
+        expect(result.status).toBe("PENDING");
+        expect(writes[0]).toMatchObject({
+          status: "PENDING",
+          decisionSource: null,
+          rejectionReason: null,
+          respondedAt: null,
+        });
+        expect(events[0]).toMatchObject({
+          fromStatus: "REJECTED",
+          toStatus: "PENDING",
+          actor: "PRACTICE",
+        });
+      });
+
+      it("refuses to reopen what is not rejected", async () => {
+        const { service } = serviceFor("owner-1", readable);
+
+        const error = await service.reopen("application-1", "user-1").then(
+          () => null,
+          (caught: unknown) => caught as BadRequestException,
+        );
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error?.getResponse() as { code?: string }).code).toBe(
+          REFUSAL_CODES.applicationNotReopenable,
+        );
+      });
+
+      it("refuses to reopen on a terminal listing", async () => {
+        const { service } = serviceFor("owner-1", rejected, "CLOSED");
+
+        const error = await service.reopen("application-1", "user-1").then(
+          () => null,
+          (caught: unknown) => caught as BadRequestException,
+        );
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error?.getResponse() as { code?: string }).code).toBe(
+          REFUSAL_CODES.applicationListingNotAccepting,
+        );
+      });
+
+      it("lets only the owner reopen", async () => {
+        const { service } = serviceFor("applicant-1", rejected);
+
+        await expect(
+          service.reopen("application-1", "user-1"),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      });
+
+      it("refuses to reopen what was accepted while it held its read", async () => {
+        const { commitStatus, service } = serviceFor("owner-1", rejected);
+        commitStatus("ACCEPTED");
+
+        const error = await service.reopen("application-1", "user-1").then(
+          () => null,
+          (caught: unknown) => caught as BadRequestException,
+        );
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error?.getResponse() as { code?: string }).code).toBe(
+          REFUSAL_CODES.applicationNotReopenable,
+        );
+      });
+    });
+
     it("lets only the applicant edit the message", async () => {
       const { service } = serviceFor("owner-1", readable);
 

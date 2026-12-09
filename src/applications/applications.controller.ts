@@ -262,6 +262,19 @@ export class ApplicationsController {
     return this.applicationsService.reject(id, session.user.id, dto);
   }
 
+  @Patch(":id/reopen")
+  @ApiOperation({ summary: "Reopen a rejected application" })
+  @ApiBadRequest("Application cannot be reopened in its current status")
+  @ApiResponse({
+    status: 200,
+    description: "The application, pending again",
+    type: Application,
+  })
+  @ZodSerializerDto(Application)
+  reopen(@Session() session: UserSession, @Param("id") id: string) {
+    return this.applicationsService.reopen(id, session.user.id);
+  }
+
   @Patch(":id/withdraw")
   @ApiOperation({ summary: "Withdraw your own application" })
   @ApiBadRequest("Application cannot be withdrawn in its current status")

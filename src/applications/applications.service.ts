@@ -705,6 +705,68 @@ export class ApplicationsService {
     return toApplicationDto(rejected);
   }
 
+  async reopen(id: string, userId: string) {
+    const reopened = await runSerializableTransaction(
+      this.prisma,
+      async (tx) => {
+        const { application, listing } = await this.loadForDecision(
+          tx,
+          id,
+          userId,
+          "isOwner",
+        );
+
+        if (!listing) {
+          throw new NotFoundException(`Application ${id} not found`);
+        }
+
+        if (application.status !== "REJECTED") {
+          throw refusal(
+            REFUSAL_CODES.applicationNotReopenable,
+            "Only rejected applications can be reopened",
+          );
+        }
+
+        if (isTerminalListingStatus(listing.status)) {
+          throw refusal(
+            REFUSAL_CODES.applicationListingNotAccepting,
+            "This listing can no longer accept an application",
+          );
+        }
+
+        try {
+          const updated = await tx.application.update({
+            where: { id, status: "REJECTED" },
+            data: {
+              status: "PENDING",
+              decisionSource: null,
+              rejectionReason: null,
+              respondedAt: null,
+            },
+          });
+          await recordApplicationEvent(tx, {
+            applicationId: id,
+            fromStatus: "REJECTED",
+            toStatus: "PENDING",
+            actor: "PRACTICE",
+          });
+          await recalcListingStatus(tx, application.listingId);
+          return updated;
+        } catch (error) {
+          if (isRecordNotFound(error)) {
+            throw refusal(
+              REFUSAL_CODES.applicationNotReopenable,
+              "Only rejected applications can be reopened",
+            );
+          }
+          throw error;
+        }
+      },
+    );
+
+    return toApplicationDto(reopened);
+  }
+
   async withdraw(id: string, userId: string, dto: WithdrawApplicationDto) {
     const withdrawn = await runSerializableTransaction(
       this.prisma,

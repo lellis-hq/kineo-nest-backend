@@ -826,4 +826,50 @@ describe("reopening a rejected application", () => {
       .set("Cookie", await signIn(fx.baseUrl, world.candidateBEmail, PASSWORD));
     expect(strangerEvents.status).toBe(404);
   });
+
+  it("refuses to reopen what is not rejected, and a sibling of an accept", async () => {
+    const world = await seedWorld();
+    const pending = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    const notRejected = await request(fx.baseUrl)
+      .patch(`/applications/${pending.id}/reopen`)
+      .set("Cookie", world.ownerCookies);
+    expect(notRejected.status).toBe(400);
+    expect(notRejected.body.code).toBe(REFUSAL_CODES.applicationNotReopenable);
+
+    const accepted = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateBProfileId,
+        status: "SHORTLISTED",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    await request(fx.baseUrl)
+      .patch(`/applications/${accepted.id}/accept`)
+      .set("Cookie", world.ownerCookies)
+      .expect(200);
+
+    const sibling = await fx.prisma.application.findUniqueOrThrow({
+      where: { id: pending.id },
+    });
+    expect(sibling.status).toBe("REJECTED");
+
+    const reopenedSibling = await request(fx.baseUrl)
+      .patch(`/applications/${pending.id}/reopen`)
+      .set("Cookie", world.ownerCookies);
+    expect(reopenedSibling.status).toBe(400);
+    expect(reopenedSibling.body.code).toBe(
+      REFUSAL_CODES.applicationListingNotAccepting,
+    );
+  });
 });
