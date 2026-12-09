@@ -10,7 +10,8 @@ Checkboxes reflect the state of the repository, not a schedule. Items marked "de
 - [x] Profile module: CRUD, public and private visibility, pagination, RPPS format validation.
 - [x] Practice module: CRUD, geo search with a bounding-box pre-filter.
 - [x] Replacement listing module: full lifecycle, capacity threshold, geo/date/specialty search.
-- [x] Application module: apply, shortlist, accept/reject cascade, withdraw, view tracking.
+- [x] Application module: apply, shortlist, accept/reject cascade, withdraw, view, reopen, placement cancellation, append-only status history.
+- [x] Listing status reduced to five facts (`DRAFT`, `OPEN`, `FILLED`, `CLOSED`, `CANCELLED`), with capacity as an attribute and `status` as a derived projection.
 - [x] Security hardening: throttling, Helmet, CORS, indexes, input validation, concurrency safety.
 - [x] Account erasure under GDPR article 17: anonymization instead of deletion, keyed audit trail, third-party applications parked on ghost listings, purge after a grace period.
 - [x] Automated test suite, unit and e2e, enforced in CI.
