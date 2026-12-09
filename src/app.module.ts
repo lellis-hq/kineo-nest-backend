@@ -1,12 +1,6 @@
 import { Module, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
-import {
-  APP_FILTER,
-  APP_GUARD,
-  APP_INTERCEPTOR,
-  APP_PIPE,
-  Reflector,
-} from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_PIPE, Reflector } from "@nestjs/core";
 import { IdempotencyModule } from "@nestjs/idempotency";
 import { ScheduleModule } from "@nestjs/schedule";
 import { StorageModule } from "@nestjs/storage";
@@ -131,7 +125,6 @@ class AuthRateLimitShutdown implements OnApplicationShutdown {
     PrismaIdempotencyStore,
     IdempotencyPruneService,
     { provide: APP_PIPE, useExisting: ZodValidationPipe },
-    { provide: APP_INTERCEPTOR, useExisting: ZodSerializerInterceptor },
     { provide: APP_GUARD, useExisting: TokenAwareThrottlerGuard },
     { provide: APP_FILTER, useExisting: HttpExceptionFilter },
   ],
