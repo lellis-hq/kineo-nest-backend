@@ -52,6 +52,10 @@ The two file read routes are the exception: they use `@OptionalAuth()`. Avatars 
 
 > **Note** - Every list endpoint orders by `createdAt` and then `id`. `createdAt` is not unique, and offset pagination over a non-total order repeats and skips rows; the `id` tiebreak is what makes pages stable. The owner's `status` filter accepts one status or a comma-separated list. See [Conventions](../reference/conventions.md).
 
+## Idempotency
+
+The decision routes (`shortlist`, `accept`, `reject`, `reopen`, `withdraw`, `cancel-placement`, `cancel-withdrawal`) accept an `Idempotency-Key` header. A retry carrying the same key gets the first response instead of applying the decision twice; the same key reused for another request answers `422`. The key is scoped to the signed-in user, and stored records expire after 24 hours.
+
 ## Error semantics
 
 Ownership failures on private resources answer 404 rather than 403, to avoid resource enumeration. Validation errors come from Zod DTOs with length, range, coordinate, and RPPS format constraints. Throttling is applied per route through the tiers described in [Configuration](configuration.md#rate-limiting).
