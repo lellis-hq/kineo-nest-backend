@@ -444,11 +444,13 @@ describe("the owner's tools", () => {
 
     const asCandidate = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/shortlist`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", await signIn(fx.baseUrl, world.candidateAEmail, PASSWORD));
     expect(asCandidate.status).toBe(403);
 
     const asOwner = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/shortlist`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies);
     expect(asOwner.status).toBe(200);
     expect(asOwner.body).toMatchObject({ status: "SHORTLISTED" });
@@ -456,6 +458,7 @@ describe("the owner's tools", () => {
 
     const again = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/shortlist`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies);
     expect(again.status).toBe(400);
     expect(again.body.code).toBe(REFUSAL_CODES.applicationNotShortlistable);
@@ -517,12 +520,14 @@ describe("rejecting an application", () => {
 
     const asCandidate = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/reject`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", await signIn(fx.baseUrl, world.candidateAEmail, PASSWORD))
       .send({ rejectionReason: "pas de motivation" });
     expect(asCandidate.status).toBe(403);
 
     const asOwner = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/reject`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies)
       .send({ rejectionReason: "Profil ne coïncide pas" });
     expect(asOwner.status).toBe(200);
@@ -540,6 +545,7 @@ describe("rejecting an application", () => {
 
     const again = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/reject`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies)
       .send({ rejectionReason: "encore" });
     expect(again.status).toBe(400);
@@ -564,6 +570,7 @@ describe("rejecting an application", () => {
 
     const rejected = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/reject`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies)
       .send({ rejectionReason: "Disponibilités non compatibles" });
     expect(rejected.status).toBe(200);
@@ -599,6 +606,7 @@ describe("accepting an application", () => {
 
     const accepted = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/accept`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies);
     expect(accepted.status).toBe(200);
     expect(accepted.body).toMatchObject({ status: "ACCEPTED" });
@@ -624,6 +632,7 @@ describe("accepting an application", () => {
 
     const again = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/accept`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies);
     expect(again.status).toBe(400);
     expect(again.body.code).toBe(REFUSAL_CODES.applicationListingEnded);
@@ -647,6 +656,7 @@ describe("accepting an application", () => {
 
     const response = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/accept`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies);
     expect(response.status).toBe(400);
     expect(response.body.code).toBe(REFUSAL_CODES.applicationListingEnded);
@@ -681,10 +691,12 @@ describe("the same owner's two tabs racing", () => {
     const [shortlist, accept] = await Promise.all([
       request(fx.baseUrl)
         .patch(`/applications/${application.id}/shortlist`)
+        .set("Idempotency-Key", crypto.randomUUID())
         .set("Cookie", world.ownerCookies)
         .then((response) => response.status),
       request(fx.baseUrl)
         .patch(`/applications/${application.id}/accept`)
+        .set("Idempotency-Key", crypto.randomUUID())
         .set("Cookie", world.ownerCookies)
         .then((response) => ({
           status: response.status,
@@ -733,12 +745,14 @@ describe("withdrawing an application", () => {
 
     const asOwner = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/withdraw`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies)
       .send({ withdrawnReason: "nope" });
     expect(asOwner.status).toBe(403);
 
     const asCandidate = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/withdraw`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", await signIn(fx.baseUrl, world.candidateAEmail, PASSWORD))
       .send({ withdrawnReason: "J'ai pris un autre poste" });
     expect(asCandidate.status).toBe(200);
@@ -758,6 +772,7 @@ describe("withdrawing an application", () => {
 
     const again = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/withdraw`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", await signIn(fx.baseUrl, world.candidateAEmail, PASSWORD))
       .send({ withdrawnReason: "déjà retiré" });
     expect(again.status).toBe(400);
@@ -784,12 +799,14 @@ describe("reopening a rejected application", () => {
 
     const rejected = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/reject`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies)
       .send({ rejectionReason: "Disponibilités non compatibles" });
     expect(rejected.status).toBe(200);
 
     const reopened = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/reopen`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies);
     expect(reopened.status).toBe(200);
     expect(reopened.body).toMatchObject({
@@ -844,6 +861,7 @@ describe("reopening a rejected application", () => {
 
     const notRejected = await request(fx.baseUrl)
       .patch(`/applications/${pending.id}/reopen`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies);
     expect(notRejected.status).toBe(400);
     expect(notRejected.body.code).toBe(REFUSAL_CODES.applicationNotReopenable);
@@ -859,6 +877,7 @@ describe("reopening a rejected application", () => {
     });
     await request(fx.baseUrl)
       .patch(`/applications/${accepted.id}/accept`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies)
       .expect(200);
 
@@ -869,6 +888,7 @@ describe("reopening a rejected application", () => {
 
     const reopenedSibling = await request(fx.baseUrl)
       .patch(`/applications/${pending.id}/reopen`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies);
     expect(reopenedSibling.status).toBe(400);
     expect(reopenedSibling.body.code).toBe(
@@ -901,11 +921,13 @@ describe("cancelling a placement", () => {
 
     await request(fx.baseUrl)
       .patch(`/applications/${winner.id}/accept`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies)
       .expect(200);
 
     const cancelled = await request(fx.baseUrl)
       .patch(`/applications/${winner.id}/cancel-placement`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies)
       .send({ reason: "Erreur de sélection" });
     expect(cancelled.status).toBe(200);
@@ -949,12 +971,14 @@ describe("cancelling a withdrawal", () => {
 
     await request(fx.baseUrl)
       .patch(`/applications/${application.id}/withdraw`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", candidateCookies)
       .send({ withdrawnReason: "J'ai pris un autre poste" })
       .expect(200);
 
     const restored = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/cancel-withdrawal`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", candidateCookies);
     expect(restored.status).toBe(200);
     expect(restored.body).toMatchObject({ status: "SHORTLISTED" });
@@ -1012,6 +1036,7 @@ describe("the event registry", () => {
       request(fx.baseUrl)
         .patch(`/applications/${application.id}/${path}`)
         .set("Cookie", world.ownerCookies)
+        .set("Idempotency-Key", crypto.randomUUID())
         .send(body ?? {})
         .expect(200);
 
@@ -1076,6 +1101,7 @@ describe("the event registry", () => {
 
     await request(fx.baseUrl)
       .patch(`/applications/${application.id}/shortlist`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies)
       .expect(200);
 
@@ -1140,10 +1166,12 @@ describe("two acceptances racing", () => {
     const [firstAnswer, secondAnswer] = await Promise.all([
       request(fx.baseUrl)
         .patch(`/applications/${first.id}/accept`)
+        .set("Idempotency-Key", crypto.randomUUID())
         .set("Cookie", world.ownerCookies)
         .then((response) => response.status),
       request(fx.baseUrl)
         .patch(`/applications/${second.id}/accept`)
+        .set("Idempotency-Key", crypto.randomUUID())
         .set("Cookie", world.ownerCookies)
         .then((response) => response.status),
     ]);
@@ -1183,12 +1211,14 @@ describe("a listing that has ended", () => {
 
     const shortlist = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/shortlist`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", world.ownerCookies);
     expect(shortlist.status).toBe(400);
     expect(shortlist.body.code).toBe(REFUSAL_CODES.applicationListingEnded);
 
     const withdraw = await request(fx.baseUrl)
       .patch(`/applications/${application.id}/withdraw`)
+      .set("Idempotency-Key", crypto.randomUUID())
       .set("Cookie", await signIn(fx.baseUrl, world.candidateAEmail, PASSWORD))
       .send({});
     expect(withdraw.status).toBe(200);
@@ -1289,6 +1319,7 @@ describe("idempotent decisions", () => {
     const call = () =>
       request(fx.baseUrl)
         .patch(`/applications/${application.id}/shortlist`)
+        .set("Idempotency-Key", crypto.randomUUID())
         .set("Cookie", world.ownerCookies)
         .set("Idempotency-Key", key);
 
@@ -1307,8 +1338,11 @@ describe("idempotent decisions", () => {
     });
     const record = await fx.prisma.idempotencyKey.findFirst({
       where: { key: { endsWith: key } },
-      select: { key: true },
+      select: { key: true, response: true },
     });
     expect(record?.key.startsWith(`${owner.userId}:`)).toBe(true);
+    if (process.env.IDEMPOTENCY_KEYS) {
+      expect(record?.response).toHaveProperty("sealed");
+    }
   });
 });
