@@ -160,6 +160,7 @@ function makeService(scenario: Scenario) {
         return { count: scenario.scaffoldMissing ? 0 : 1 };
       },
     },
+    idempotencyKey: { deleteMany: async () => ({ count: 0 }) },
   };
 
   let transactionOptions: unknown;
