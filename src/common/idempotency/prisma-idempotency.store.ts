@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import {
   type IdempotencyAcquireResult,
@@ -5,7 +6,6 @@ import {
   type IdempotencyStore,
   type IdempotencyStoredPayload,
 } from "@nestjs/idempotency";
-import { createHash } from "node:crypto";
 import type { Prisma } from "../../generated/prisma/client";
 import { PrismaService } from "../../prisma.service";
 
@@ -101,11 +101,7 @@ export class PrismaIdempotencyStore implements IdempotencyStore {
     return result.count === 1;
   }
 
-  async extend(
-    key: string,
-    owner: string,
-    lockTtl: number,
-  ): Promise<boolean> {
+  async extend(key: string, owner: string, lockTtl: number): Promise<boolean> {
     const now = Date.now();
     const result = await this.prisma.idempotencyKey.updateMany({
       where: {

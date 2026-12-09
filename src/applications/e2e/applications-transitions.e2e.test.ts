@@ -23,6 +23,8 @@ import {
   expect,
   it,
 } from "bun:test";
+import { IdempotencyStorage } from "@nestjs/idempotency";
+import { idempotencyStoreContract } from "@nestjs/idempotency/testing";
 import request from "supertest";
 import { PLATFORM_REJECTION_REASONS } from "../../applications/rejection-reasons";
 import {
@@ -38,8 +40,6 @@ import { REFUSAL_CODES } from "../../common/refusal";
 import type { ReplacementListing } from "../../generated/prisma/client";
 import type { PrismaService } from "../../prisma.service";
 import { project } from "../domain/application-decision";
-import { IdempotencyStorage } from "@nestjs/idempotency";
-import { idempotencyStoreContract } from "@nestjs/idempotency/testing";
 
 // The quota test counts against a cap that has to hold in every environment,
 // the developer's `.env` included: set before the app is imported and its
