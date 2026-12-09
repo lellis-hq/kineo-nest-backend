@@ -36,7 +36,10 @@ import {
 import { deriveListingStatus } from "../../common/listing-status";
 import { REFUSAL_CODES } from "../../common/refusal";
 import type { ReplacementListing } from "../../generated/prisma/client";
+import type { PrismaService } from "../../prisma.service";
 import { project } from "../domain/application-decision";
+import { IdempotencyStorage } from "@nestjs/idempotency";
+import { idempotencyStoreContract } from "@nestjs/idempotency/testing";
 
 // The quota test counts against a cap that has to hold in every environment,
 // the developer's `.env` included: set before the app is imported and its
@@ -1248,5 +1251,54 @@ describe("the placement registry", () => {
       },
     });
     expect(freed.status).toBe("ACTIVE");
+  });
+});
+
+describe("the idempotency store contract", () => {
+  const cases = idempotencyStoreContract(
+    async () => {
+      const { PrismaIdempotencyStore } = await import(
+        "../../common/idempotency/prisma-idempotency.store"
+      );
+      return new PrismaIdempotencyStore(
+        fx.prisma as unknown as PrismaService,
+        new IdempotencyStorage(),
+      );
+    },
+    { concurrent: true, lockTtl: 100 },
+  );
+
+  for (const contractCase of cases) {
+    it(contractCase.name, contractCase.run);
+  }
+});
+
+describe("idempotent decisions", () => {
+  it("replays the same key instead of applying twice", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const key = crypto.randomUUID();
+    const call = () =>
+      request(fx.baseUrl)
+        .patch(`/applications/${application.id}/shortlist`)
+        .set("Cookie", world.ownerCookies)
+        .set("Idempotency-Key", key);
+
+    const first = await call();
+    expect(first.status).toBe(200);
+    const second = await call();
+    expect(second.status).toBe(200);
+    expect(second.headers["idempotent-replayed"]).toBe("true");
+
+    const events = await eventsOf(application.id);
+    expect(events).toHaveLength(1);
   });
 });

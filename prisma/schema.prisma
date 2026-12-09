@@ -360,6 +360,20 @@ model Placement {
   @@map("placement")
 }
 
+/// One idempotency record: an in-flight lock (owner set, response null) or a
+/// completed response. Expired rows are ignored and pruned.
+model IdempotencyKey {
+  keyHash     String  @id
+  key         String
+  fingerprint String
+  owner       String?
+  response    Json?   @db.Json
+  expiresAt   BigInt
+
+  @@index([expiresAt])
+  @@map("idempotency_key")
+}
+
 /// GDPR accountability trail (art. 5(2), 17): records each account-deletion
 /// request and its execution. Deliberately has NO foreign key to `user`: the
 /// row must survive the account hard delete (which cascades everything else)

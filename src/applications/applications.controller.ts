@@ -19,6 +19,7 @@ import {
 } from "@nestjs/swagger";
 import type { UserSession } from "@thallesp/nestjs-better-auth";
 import { Session } from "@thallesp/nestjs-better-auth";
+import { Idempotent } from "@nestjs/idempotency";
 import type { Request, Response } from "express";
 import { ZodSerializerDto } from "nestjs-zod";
 import { ApiBadRequest, ApiError } from "../common/api-errors";
@@ -218,6 +219,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/shortlist")
+  @Idempotent()
   @ApiOperation({ summary: "Shortlist a pending application" })
   @ApiBadRequest("Application is not pending")
   @ApiResponse({
@@ -231,6 +233,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/accept")
+  @Idempotent()
   @ApiOperation({
     summary:
       "Accept an application, filling the listing and rejecting other candidates",
@@ -247,6 +250,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/reject")
+  @Idempotent()
   @ApiOperation({ summary: "Reject an application" })
   @ApiBadRequest("Application cannot be rejected in its current status")
   @ApiResponse({
@@ -264,6 +268,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/reopen")
+  @Idempotent()
   @ApiOperation({ summary: "Reopen a rejected application" })
   @ApiBadRequest("Application cannot be reopened in its current status")
   @ApiResponse({
@@ -277,6 +282,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/withdraw")
+  @Idempotent()
   @ApiOperation({ summary: "Withdraw your own application" })
   @ApiBadRequest("Application cannot be withdrawn in its current status")
   @ApiResponse({
@@ -294,6 +300,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/cancel-placement")
+  @Idempotent()
   @ApiOperation({ summary: "Cancel the placement of an accepted application" })
   @ApiBadRequest("Application has no active placement")
   @ApiResponse({
@@ -311,6 +318,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/cancel-withdrawal")
+  @Idempotent()
   @ApiOperation({ summary: "Cancel your own withdrawal" })
   @ApiBadRequest("Application has not been withdrawn")
   @ApiResponse({

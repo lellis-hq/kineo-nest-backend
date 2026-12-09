@@ -10,11 +10,14 @@ import {
 import { ScheduleModule } from "@nestjs/schedule";
 import { StorageModule } from "@nestjs/storage";
 import { ThrottlerModule } from "@nestjs/throttler";
+import { IdempotencyModule } from "@nestjs/idempotency";
 import { AuthModule } from "@thallesp/nestjs-better-auth";
 import { ZodSerializerInterceptor, ZodValidationPipe } from "nestjs-zod";
 import { AccountDeletionModule } from "./account-deletion/account-deletion.module";
 import { AppController } from "./app.controller";
 import { ApplicationsModule } from "./applications/applications.module";
+import { IdempotencyPruneService } from "./common/idempotency/idempotency-prune.service";
+import { PrismaIdempotencyStore } from "./common/idempotency/prisma-idempotency.store";
 import { HttpExceptionFilter } from "./common/filters/http-exception/http-exception.filter";
 import { TokenAwareThrottlerGuard } from "./common/guards/token-aware-throttler.guard";
 import { throttlerModuleOptions } from "./common/throttle";
@@ -108,6 +111,11 @@ class AuthRateLimitShutdown implements OnApplicationShutdown {
     DataLifecycleModule,
     FilesModule,
     HealthModule,
+    IdempotencyModule.forRoot({
+      scope: (req: {
+        session?: { user?: { id?: string } } | null;
+      }) => req.session?.user?.id ?? "anonymous",
+    }),
   ],
   controllers: [AppController],
   providers: [
@@ -121,6 +129,8 @@ class AuthRateLimitShutdown implements OnApplicationShutdown {
     TokenAwareThrottlerGuard,
     HttpExceptionFilter,
     AuthRateLimitShutdown,
+    PrismaIdempotencyStore,
+    IdempotencyPruneService,
     { provide: APP_PIPE, useExisting: ZodValidationPipe },
     { provide: APP_INTERCEPTOR, useExisting: ZodSerializerInterceptor },
     { provide: APP_GUARD, useExisting: TokenAwareThrottlerGuard },
