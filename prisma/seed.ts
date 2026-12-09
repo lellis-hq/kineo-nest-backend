@@ -762,6 +762,7 @@ async function main() {
     ListingStatus.DRAFT,
     ListingStatus.CLOSED,
     ListingStatus.CLOSED_NO_CANDIDATE,
+    ListingStatus.CANCELLED,
   ];
 
   let listingVariant = 0;
