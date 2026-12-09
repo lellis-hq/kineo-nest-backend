@@ -34,6 +34,7 @@ describe("ApplicationsService", () => {
       profile: { findUnique: async () => ({ id: "owner-1" }) },
       application: {
         findUnique: async () => application,
+        findMany: async () => [],
         update: async () => ({
           ...application,
           status: "ACCEPTED",
@@ -43,6 +44,10 @@ describe("ApplicationsService", () => {
           rejectedAlternatives = true;
           return { count: 1 };
         },
+      },
+      applicationEvent: {
+        create: async () => ({}),
+        createMany: async () => ({ count: 0 }),
       },
       replacementListing: {
         findUnique: async () => ({
@@ -113,6 +118,7 @@ describe("ApplicationsService", () => {
           return { ...application, ...data };
         },
       },
+      applicationEvent: { create: async () => ({}) },
     };
     const prisma = {
       $transaction: async (
@@ -309,6 +315,7 @@ describe("ApplicationsService", () => {
           return { ...application, ...data };
         },
       },
+      applicationEvent: { create: async () => ({}) },
     };
     const prisma = {
       $transaction: async (
@@ -502,6 +509,7 @@ describe("ApplicationsService", () => {
             return { ...openListing, ...data };
           },
         },
+        applicationEvent: { create: async () => ({}) },
       };
 
       const prisma = {
@@ -813,6 +821,7 @@ describe("ApplicationsService", () => {
 
     interface ServiceFixture {
       writes: Array<Record<string, unknown>>;
+      events: Array<Record<string, unknown>>;
       casCalls: Array<Record<string, unknown>>;
       commitStatus: (status: string) => void;
       service: ApplicationsService;
@@ -827,8 +836,13 @@ describe("ApplicationsService", () => {
      * written for, and no test gets to make the write see the stale row
      * instead.
      */
-    function serviceFor(profileId: string, row: unknown): ServiceFixture {
+    function serviceFor(
+      profileId: string,
+      row: unknown,
+      listingStatus = "OPEN",
+    ): ServiceFixture {
       const writes: Array<Record<string, unknown>> = [];
+      const events: Array<Record<string, unknown>> = [];
       const casCalls: Array<Record<string, unknown>> = [];
 
       const views = {
@@ -878,11 +892,28 @@ describe("ApplicationsService", () => {
             } as typeof application;
             return views.commit;
           },
+          count: async () => 0,
         },
+        applicationEvent: {
+          create: async ({ data }: { data: Record<string, unknown> }) => {
+            events.push(data);
+            return {};
+          },
+        },
+        replacementListing: {
+          findUnique: async () => ({
+            id: "listing-1",
+            createdById: "owner-1",
+            status: listingStatus,
+          }),
+        },
+        $transaction: async (operation: (client: unknown) => unknown) =>
+          operation(prisma),
       } as unknown as PrismaService;
 
       return {
         writes,
+        events,
         casCalls,
         commitStatus: (status: string) => {
           if (views.commit) {
@@ -978,13 +1009,18 @@ describe("ApplicationsService", () => {
     });
 
     it("shortlists for the owner, stamping the answer time", async () => {
-      const { writes, service } = serviceFor("owner-1", readable);
+      const { writes, events, service } = serviceFor("owner-1", readable);
 
       const result = await service.shortlist("application-1", "user-1");
 
       expect(result.status).toBe("SHORTLISTED");
       expect(writes[0]).toMatchObject({ status: "SHORTLISTED" });
       expect(writes[0]?.respondedAt).toBeInstanceOf(Date);
+      expect(events[0]).toMatchObject({
+        fromStatus: "PENDING",
+        toStatus: "SHORTLISTED",
+        actor: "PRACTICE",
+      });
     });
 
     // The write is an `update` whose `where` asks for the row it means to

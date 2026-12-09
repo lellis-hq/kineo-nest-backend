@@ -761,3 +761,69 @@ describe("withdrawing an application", () => {
     expect(again.body.code).toBe(REFUSAL_CODES.applicationNotWithdrawable);
   });
 });
+
+describe("reopening a rejected application", () => {
+  it("returns it to pending, keeps the trail, and both parties read it", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    await fx.prisma.replacementListing.update({
+      where: { id: world.listing.id },
+      data: { status: "IN_DISCUSSION" },
+    });
+
+    const rejected = await request(fx.baseUrl)
+      .patch(`/applications/${application.id}/reject`)
+      .set("Cookie", world.ownerCookies)
+      .send({ rejectionReason: "Disponibilités non compatibles" });
+    expect(rejected.status).toBe(200);
+
+    const reopened = await request(fx.baseUrl)
+      .patch(`/applications/${application.id}/reopen`)
+      .set("Cookie", world.ownerCookies);
+    expect(reopened.status).toBe(200);
+    expect(reopened.body).toMatchObject({
+      status: "PENDING",
+      decisionSource: null,
+      rejectionReason: null,
+      respondedAt: null,
+    });
+
+    const listing = await fx.prisma.replacementListing.findUniqueOrThrow({
+      where: { id: world.listing.id },
+    });
+    expect(listing.status).toBe("IN_DISCUSSION");
+
+    const ownerEvents = await request(fx.baseUrl)
+      .get(`/applications/${application.id}/events`)
+      .set("Cookie", world.ownerCookies);
+    expect(ownerEvents.status).toBe(200);
+    expect(
+      ownerEvents.body.map((event: { toStatus: string }) => event.toStatus),
+    ).toEqual(["REJECTED", "PENDING"]);
+    expect(ownerEvents.body[0]).toMatchObject({
+      fromStatus: "PENDING",
+      toStatus: "REJECTED",
+      actor: "PRACTICE",
+      reason: "Disponibilités non compatibles",
+    });
+
+    const candidateEvents = await request(fx.baseUrl)
+      .get(`/applications/${application.id}/events`)
+      .set("Cookie", await signIn(fx.baseUrl, world.candidateAEmail, PASSWORD));
+    expect(candidateEvents.status).toBe(200);
+    expect(candidateEvents.body).toHaveLength(2);
+
+    const strangerEvents = await request(fx.baseUrl)
+      .get(`/applications/${application.id}/events`)
+      .set("Cookie", await signIn(fx.baseUrl, world.candidateBEmail, PASSWORD));
+    expect(strangerEvents.status).toBe(404);
+  });
+});

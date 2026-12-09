@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PaginationMetaSchema } from "../../common/pagination";
 import { createZodDto } from "../../common/zod-dto";
 import {
+  ApplicationActor,
   ApplicationStatus,
   DecisionSource,
   ListingStatus,
@@ -91,6 +92,17 @@ export const ApplicationSchema = z.object({
 });
 
 export class Application extends createZodDto(ApplicationSchema) {}
+
+export const ApplicationEventSchema = z.object({
+  id: z.string(),
+  fromStatus: z.enum(ApplicationStatus).nullable(),
+  toStatus: z.enum(ApplicationStatus),
+  actor: z.enum(ApplicationActor),
+  reason: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+export class ApplicationEvent extends createZodDto(ApplicationEventSchema) {}
 
 /**
  * The listing as a list row embeds it: the card's fields, nothing more.

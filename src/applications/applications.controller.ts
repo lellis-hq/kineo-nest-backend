@@ -34,6 +34,7 @@ import { UpdateApplicationDto } from "./dto/update-application.dto";
 import { WithdrawApplicationDto } from "./dto/withdraw-application.dto";
 import {
   Application,
+  ApplicationEvent,
   PaginatedApplications,
 } from "./entities/application.entity";
 
@@ -162,6 +163,23 @@ export class ApplicationsController {
       disposition: "attachment",
       filename: file.originalName,
     });
+  }
+
+  @Get(":id/events")
+  @ApiOperation({ summary: "List the status history of an application" })
+  @ApiResponse({
+    status: 404,
+    description: "Application not found or no access",
+    type: ApiError,
+  })
+  @ApiResponse({
+    status: 200,
+    description: "The application's status events, oldest first",
+    type: [ApplicationEvent],
+  })
+  @ZodSerializerDto([ApplicationEvent])
+  findEvents(@Session() session: UserSession, @Param("id") id: string) {
+    return this.applicationsService.findEvents(id, session.user.id);
   }
 
   @Get(":id")

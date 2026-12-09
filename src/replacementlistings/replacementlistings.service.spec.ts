@@ -288,8 +288,10 @@ describe("ReplacementlistingsService", () => {
       },
       profile: { findUnique: async () => profile },
       application: {
+        findMany: async () => [],
         updateMany: async () => ({ count: 1 }),
       },
+      applicationEvent: { createMany: async () => ({ count: 0 }) },
     };
     const reads = {
       replacementListing: {

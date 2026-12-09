@@ -79,11 +79,13 @@ function listingsService(status: ListingStatus) {
     },
     application: {
       count: async () => 0,
+      findMany: async () => [],
       updateMany: async () => {
         wrote = true;
         return { count: 0 };
       },
     },
+    applicationEvent: { createMany: async () => ({ count: 0 }) },
   };
 
   // `close` and `remove` read the listing outside the transaction, through
@@ -107,11 +109,13 @@ function listingsService(status: ListingStatus) {
     },
     application: {
       count: async () => 0,
+      findMany: async () => [],
       updateMany: async () => {
         wrote = true;
         return { count: 0 };
       },
     },
+    applicationEvent: { createMany: async () => ({ count: 0 }) },
   };
 
   // Whether this run went through `$transaction`, and therefore whether its reads

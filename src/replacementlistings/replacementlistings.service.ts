@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { recordApplicationEvents } from "../applications/application-events";
 import { PLATFORM_REJECTION_REASONS } from "../applications/rejection-reasons";
 import {
   assertNoThirdPartyApplications,
@@ -61,6 +62,10 @@ async function rejectActiveApplicationsOnListing(
   reason: string,
   at: Date,
 ): Promise<void> {
+  const active = await client.application.findMany({
+    where: { listingId, status: { in: ACTIVE_APPLICATION_STATUSES } },
+    select: { id: true, status: true },
+  });
   await client.application.updateMany({
     where: { listingId, status: { in: ACTIVE_APPLICATION_STATUSES } },
     data: {
@@ -70,6 +75,18 @@ async function rejectActiveApplicationsOnListing(
       respondedAt: at,
     },
   });
+  await recordApplicationEvents(
+    client,
+    active.map((application) => ({
+      applicationId: application.id,
+      fromStatus: application.status,
+      toStatus: "REJECTED" as const,
+      actor: "PLATFORM" as const,
+      decisionSource: "PRACTICE_REJECTED" as const,
+      reason,
+      createdAt: at,
+    })),
+  );
 }
 
 // A listing in one of these still counts against the owner's quota: a draft

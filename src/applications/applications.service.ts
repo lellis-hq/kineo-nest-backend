@@ -22,6 +22,10 @@ import { Prisma } from "../generated/prisma/client";
 import type { ApplicationStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma.service";
 import { toApplicationDto } from "./application.mapper";
+import {
+  recordApplicationEvent,
+  recordApplicationEvents,
+} from "./application-events";
 import { CreateApplicationDto } from "./dto/create-application.dto";
 import type { FindApplicationsDto } from "./dto/find-applications.dto";
 import { RejectApplicationDto } from "./dto/reject-application.dto";
@@ -174,6 +178,13 @@ export class ApplicationsService {
               applicantId: profile.id,
               message: dto.message,
             },
+          });
+
+          await recordApplicationEvent(tx, {
+            applicationId: created.id,
+            fromStatus: null,
+            toStatus: "PENDING",
+            actor: "CANDIDATE",
           });
 
           await tx.replacementListing.update({
@@ -370,6 +381,24 @@ export class ApplicationsService {
     return toApplicationDto(application);
   }
 
+  async findEvents(id: string, userId: string) {
+    await this.assertAccess(id, userId);
+
+    const events = await this.prisma.applicationEvent.findMany({
+      where: { applicationId: id },
+      orderBy: { createdAt: "asc" },
+    });
+
+    return events.map((event) => ({
+      id: event.id,
+      fromStatus: event.fromStatus,
+      toStatus: event.toStatus,
+      actor: event.actor,
+      reason: event.reason,
+      createdAt: event.createdAt.toISOString(),
+    }));
+  }
+
   async markAsViewed(id: string, userId: string) {
     const { application, isOwner } = await this.assertAccess(id, userId);
 
@@ -446,34 +475,48 @@ export class ApplicationsService {
    * reports as filled.
    */
   async shortlist(id: string, userId: string) {
-    const { application, isOwner } = await this.assertAccess(id, userId);
-
-    if (!isOwner) {
-      throw new ForbiddenException();
-    }
-
-    if (application.status !== "PENDING") {
-      throw refusal(
-        REFUSAL_CODES.applicationNotShortlistable,
-        "Only pending applications can be shortlisted",
-      );
-    }
-
-    try {
-      const updated = await this.prisma.application.update({
-        where: { id, status: "PENDING" },
-        data: { status: "SHORTLISTED", respondedAt: new Date() },
-      });
-      return toApplicationDto(updated);
-    } catch (error) {
-      if (isRecordNotFound(error)) {
-        throw refusal(
-          REFUSAL_CODES.applicationNotShortlistable,
-          "Only pending applications can be shortlisted",
+    const shortlisted = await runSerializableTransaction(
+      this.prisma,
+      async (tx) => {
+        const { application } = await this.loadForDecision(
+          tx,
+          id,
+          userId,
+          "isOwner",
         );
-      }
-      throw error;
-    }
+
+        if (application.status !== "PENDING") {
+          throw refusal(
+            REFUSAL_CODES.applicationNotShortlistable,
+            "Only pending applications can be shortlisted",
+          );
+        }
+
+        try {
+          const updated = await tx.application.update({
+            where: { id, status: "PENDING" },
+            data: { status: "SHORTLISTED", respondedAt: new Date() },
+          });
+          await recordApplicationEvent(tx, {
+            applicationId: id,
+            fromStatus: "PENDING",
+            toStatus: "SHORTLISTED",
+            actor: "PRACTICE",
+          });
+          return updated;
+        } catch (error) {
+          if (isRecordNotFound(error)) {
+            throw refusal(
+              REFUSAL_CODES.applicationNotShortlistable,
+              "Only pending applications can be shortlisted",
+            );
+          }
+          throw error;
+        }
+      },
+    );
+
+    return toApplicationDto(shortlisted);
   }
 
   /**
@@ -565,6 +608,21 @@ export class ApplicationsService {
             respondedAt: now,
           },
         });
+        await recordApplicationEvent(tx, {
+          applicationId: id,
+          fromStatus: application.status,
+          toStatus: "ACCEPTED",
+          actor: "PRACTICE",
+          decisionSource: "PRACTICE_ACCEPTED",
+        });
+        const siblings = await tx.application.findMany({
+          where: {
+            listingId: application.listingId,
+            id: { not: id },
+            status: { in: ACTIVE_APPLICATION_STATUSES },
+          },
+          select: { id: true, status: true },
+        });
         await tx.application.updateMany({
           where: {
             listingId: application.listingId,
@@ -579,6 +637,17 @@ export class ApplicationsService {
             respondedAt: now,
           },
         });
+        await recordApplicationEvents(
+          tx,
+          siblings.map((sibling) => ({
+            applicationId: sibling.id,
+            fromStatus: sibling.status,
+            toStatus: "REJECTED" as const,
+            actor: "PLATFORM" as const,
+            decisionSource: "PRACTICE_REJECTED" as const,
+            reason: PLATFORM_REJECTION_REASONS.anotherCandidateRetained,
+          })),
+        );
         await tx.replacementListing.update({
           where: { id: listing.id },
           data: { status: "FILLED" },
@@ -618,6 +687,14 @@ export class ApplicationsService {
             respondedAt: new Date(),
           },
         });
+        await recordApplicationEvent(tx, {
+          applicationId: id,
+          fromStatus: application.status,
+          toStatus: "REJECTED",
+          actor: "PRACTICE",
+          decisionSource: "PRACTICE_REJECTED",
+          reason: dto.rejectionReason,
+        });
 
         await recalcListingStatus(tx, application.listingId);
 
@@ -653,6 +730,14 @@ export class ApplicationsService {
             decisionSource: "CANDIDATE_WITHDREW",
             withdrawnReason: dto.withdrawnReason,
           },
+        });
+        await recordApplicationEvent(tx, {
+          applicationId: id,
+          fromStatus: application.status,
+          toStatus: "WITHDRAWN",
+          actor: "CANDIDATE",
+          decisionSource: "CANDIDATE_WITHDREW",
+          reason: dto.withdrawnReason,
         });
 
         await recalcListingStatus(tx, application.listingId);

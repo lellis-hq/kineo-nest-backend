@@ -1,3 +1,4 @@
+import { recordApplicationEvents } from "../applications/application-events";
 import { ownedListingsFilter } from "../common/application-guard";
 import {
   ACTIVE_APPLICATION_STATUSES,
@@ -128,6 +129,13 @@ export async function anonymizeAccount(
   // `findMine`, which is what keeps the thread those candidates were told they
   // keep.
   if (detachment.applicationIds.length > 0) {
+    const active = await prisma.application.findMany({
+      where: {
+        id: { in: detachment.applicationIds },
+        status: { in: ACTIVE_APPLICATION_STATUSES },
+      },
+      select: { id: true, status: true },
+    });
     await prisma.application.updateMany({
       where: {
         id: { in: detachment.applicationIds },
@@ -140,6 +148,16 @@ export async function anonymizeAccount(
         respondedAt: new Date(),
       },
     });
+    await recordApplicationEvents(
+      prisma,
+      active.map((application) => ({
+        applicationId: application.id,
+        fromStatus: application.status,
+        toStatus: "REJECTED" as const,
+        actor: "SYSTEM" as const,
+        decisionSource: "SYSTEM" as const,
+      })),
+    );
   }
 
   // A listing still looking for a locum — DRAFT, OPEN, IN_DISCUSSION, FULL —
@@ -193,7 +211,7 @@ export async function anonymizeAccount(
           applicantId: profile.id,
           status: { in: ACTIVE_APPLICATION_STATUSES },
         },
-        select: { listingId: true },
+        select: { id: true, listingId: true, status: true },
       })
     : [];
 
@@ -209,6 +227,17 @@ export async function anonymizeAccount(
       respondedAt: new Date(),
     },
   });
+
+  await recordApplicationEvents(
+    prisma,
+    ownActiveListings.map((application) => ({
+      applicationId: application.id,
+      fromStatus: application.status,
+      toStatus: "WITHDRAWN" as const,
+      actor: "SYSTEM" as const,
+      decisionSource: "SYSTEM" as const,
+    })),
+  );
 
   // The recount the settled status promises. A FULL listing whose freed slot
   // rests on this account's withdrawn application stays FULL forever without

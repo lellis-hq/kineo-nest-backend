@@ -133,6 +133,13 @@ enum DecisionSource {
   SYSTEM
 }
 
+enum ApplicationActor {
+  PRACTICE
+  CANDIDATE
+  PLATFORM
+  SYSTEM
+}
+
 enum ListingStatus {
   DRAFT
   OPEN
@@ -288,10 +295,26 @@ model Application {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   files           StoredFile[]
+  events          ApplicationEvent[]
 
   @@unique([listingId, applicantId])
   @@index([applicantId, status])
   @@map("application")
+}
+
+model ApplicationEvent {
+  id             String             @id @default(cuid())
+  applicationId  String
+  application    Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStatus     ApplicationStatus?
+  toStatus       ApplicationStatus
+  actor          ApplicationActor
+  decisionSource DecisionSource?
+  reason         String?
+  createdAt      DateTime           @default(now())
+
+  @@index([applicationId, createdAt])
+  @@map("application_event")
 }
 
 /// GDPR accountability trail (art. 5(2), 17): records each account-deletion
