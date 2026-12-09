@@ -93,62 +93,6 @@ describe("ReplacementlistingsService", () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it("re-derives the status when maxApplications changes", async () => {
-    // A `FULL` listing whose owner raises the cap used to stay `FULL` and refuse
-    // every candidate it had room for. The capacity is an input to the
-    // derivation, so writing it without re-deriving leaves the row asserting
-    // something the code no longer believes — and no transition could undo it.
-    const full = {
-      ...openListing,
-      status: "FULL",
-      maxApplications: 2,
-    };
-    const writes: { status?: string } = {};
-    let row = { ...full };
-
-    const reads = {
-      profile: { findUnique: async () => profile },
-      application: { count: async () => 2 },
-      placement: { count: async () => 0 },
-      replacementListing: {
-        findUnique: async () => row,
-        findUniqueOrThrow: async () => ({
-          ...row,
-          _count: { applications: 2 },
-        }),
-        update: async (args: { data: Record<string, unknown> }) => {
-          writes.status = args.data.status as string | undefined;
-          // Prisma ignores `undefined` inside a data object, so the fake has to
-          // as well — otherwise it blanks the dates the service left alone and the
-          // failure looks like a date bug.
-          const defined = Object.fromEntries(
-            Object.entries(args.data).filter(
-              ([, value]) => value !== undefined,
-            ),
-          );
-          row = { ...row, ...defined };
-          return { ...row, _count: { applications: 2 } };
-        },
-      },
-    };
-    const prisma = {
-      ...reads,
-      $transaction: async (operation: (tx: typeof reads) => unknown) =>
-        operation(reads),
-    } as unknown as PrismaService;
-    const config = { get: () => undefined } as unknown as ConfigService;
-    const service = new ReplacementlistingsService(prisma, config);
-
-    const updated = await service.update("listing-1", "user-1", {
-      maxApplications: 5,
-    });
-
-    // Two active applications against a cap of five is IN_DISCUSSION, and the
-    // response has to carry the status that was written.
-    expect(writes.status).toBe("IN_DISCUSSION");
-    expect(updated.status).toBe("IN_DISCUSSION");
-  });
-
   it("leaves the status alone when the capacity did not change", async () => {
     let recalculated = false;
     const reads = {
@@ -199,29 +143,6 @@ describe("ReplacementlistingsService", () => {
     const service = new ReplacementlistingsService(prisma, config);
 
     const result = await service.findOne("listing-1");
-    expect(result).toBeDefined();
-    expect(result.id).toBe("listing-1");
-  });
-
-  it("allows anonymous users to view an applicable listing, IN_DISCUSSION included", async () => {
-    // The feed carries `IN_DISCUSSION`: `applications.create` accepts the
-    // status, so a listing that took a first candidate without filling every
-    // slot is still open to the next one. Its direct link used to answer 404
-    // while the feed it came from kept showing it — a contract the contract
-    // contradicted.
-    const prisma = {
-      replacementListing: {
-        findUnique: async () => ({
-          ...listing,
-          status: "IN_DISCUSSION",
-          _count: { applications: 1 },
-        }),
-      },
-    } as unknown as PrismaService;
-    const config = { get: () => undefined } as unknown as ConfigService;
-    const service = new ReplacementlistingsService(prisma, config);
-
-    const result = await service.findOne("listing-1", undefined);
     expect(result).toBeDefined();
     expect(result.id).toBe("listing-1");
   });
@@ -330,7 +251,7 @@ describe("ReplacementlistingsService", () => {
 
     const result = await service.close("listing-1", "user-1");
 
-    expect(result.status).toBe("CLOSED_NO_CANDIDATE");
+    expect(result.status).toBe("CLOSED");
   });
 
   it("returns 404 when listing does not exist", async () => {
@@ -416,7 +337,7 @@ describe("ReplacementlistingsService", () => {
         startDate: { gt: Date };
       };
       expect(where.createdById).toBe("profile-1");
-      expect(where.status).toEqual({ in: ["OPEN", "IN_DISCUSSION", "FULL"] });
+      expect(where.status).toEqual({ in: ["OPEN"] });
     });
 
     it("excludes a posting whose period has passed", async () => {
@@ -1089,10 +1010,10 @@ describe("ReplacementlistingsService", () => {
       // to the next one — and used to vanish from the feed the moment it got
       // one, while its direct link kept answering.
       expect(reads.findManyWhere).toMatchObject({
-        status: { in: ["OPEN", "IN_DISCUSSION"] },
+        status: { in: ["OPEN"] },
       });
       expect(reads.countWhere).toMatchObject({
-        status: { in: ["OPEN", "IN_DISCUSSION"] },
+        status: { in: ["OPEN"] },
       });
     });
 
@@ -1105,7 +1026,7 @@ describe("ReplacementlistingsService", () => {
       } as unknown as FindReplacementListingsDto);
 
       expect(reads.findManyWhere).toMatchObject({
-        status: { in: ["OPEN", "IN_DISCUSSION"] },
+        status: { in: ["OPEN"] },
         urgent: true,
         practice: {
           city: { contains: "Lyon", mode: "insensitive" },
@@ -1283,7 +1204,7 @@ describe("ReplacementlistingsService", () => {
       // rows sit ahead of the target in that ordering.
       expect(andCondition).toHaveLength(2);
       expect(andCondition[0]).toMatchObject({
-        status: { in: ["OPEN", "IN_DISCUSSION"] },
+        status: { in: ["OPEN"] },
         practice: { city: { contains: "Lyon", mode: "insensitive" } },
       });
       expect(andCondition[1]).toEqual(precedesInOrder(target, "startDate"));
@@ -1382,10 +1303,7 @@ describe("ReplacementlistingsService", () => {
       // The window is ANDed with the filters, never spread over them, so a
       // reader's own date bounds still hold.
       expect(reads.findManyWhere).toMatchObject({
-        AND: [
-          { status: { in: ["OPEN", "IN_DISCUSSION"] } },
-          { startDate: { gte: thisMonday } },
-        ],
+        AND: [{ status: { in: ["OPEN"] } }, { startDate: { gte: thisMonday } }],
       });
     });
 
@@ -1400,14 +1318,14 @@ describe("ReplacementlistingsService", () => {
       // « What else is on offer » ignores the specialty the reader already
       // picked, and counts only what the feed would show.
       expect(reads.groupByWhere).toMatchObject({
-        status: { in: ["OPEN", "IN_DISCUSSION"] },
+        status: { in: ["OPEN"] },
         practice: { city: { contains: "Lyon", mode: "insensitive" } },
       });
       expect(
         (reads.groupByWhere as { specialty?: unknown }).specialty,
       ).toBeUndefined();
       expect(reads.countWhere).toMatchObject({
-        status: { in: ["OPEN", "IN_DISCUSSION"] },
+        status: { in: ["OPEN"] },
         urgent: true,
         practice: { city: { contains: "Lyon", mode: "insensitive" } },
       });

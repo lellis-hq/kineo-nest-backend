@@ -293,25 +293,17 @@ describe("deriveListingStatus", () => {
     cancelledAt: null,
     hasActivePlacement: false,
     activeApplications: 0,
-    maxApplications: null,
   };
 
   test("keeps a draft unpublished", () => {
     expect(deriveListingStatus({ ...facts, current: "DRAFT" })).toBe("DRAFT");
   });
 
-  test("derives capacity from the active applications", () => {
+  test("stays OPEN while in circulation", () => {
     expect(deriveListingStatus(facts)).toBe("OPEN");
     expect(deriveListingStatus({ ...facts, activeApplications: 2 })).toBe(
-      "IN_DISCUSSION",
+      "OPEN",
     );
-    expect(
-      deriveListingStatus({
-        ...facts,
-        activeApplications: 2,
-        maxApplications: 2,
-      }),
-    ).toBe("FULL");
   });
 
   test("lets a placement and a closure win over capacity", () => {
@@ -330,7 +322,7 @@ describe("deriveListingStatus", () => {
     );
   });
 
-  test("falls back to capacity once the placement is cancelled", () => {
+  test("falls back to OPEN once the placement is cancelled", () => {
     expect(
       deriveListingStatus({
         ...facts,
@@ -338,7 +330,7 @@ describe("deriveListingStatus", () => {
         activeApplications: 1,
         hasActivePlacement: false,
       }),
-    ).toBe("IN_DISCUSSION");
+    ).toBe("OPEN");
   });
 });
 
@@ -410,12 +402,7 @@ describe("the full command matrix", () => {
   });
 
   test("ends every ordinary action with the listing, the withdrawal aside", () => {
-    for (const status of [
-      "FILLED",
-      "CLOSED",
-      "CLOSED_NO_CANDIDATE",
-      "CANCELLED",
-    ] as const) {
+    for (const status of ["FILLED", "CLOSED", "CANCELLED"] as const) {
       const listing = { ...context().listing, status };
       for (const type of ALL_COMMANDS) {
         if (type === "CANCEL_PLACEMENT" || type === "WITHDRAW") continue;

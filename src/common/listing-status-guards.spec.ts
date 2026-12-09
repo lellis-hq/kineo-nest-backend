@@ -148,36 +148,22 @@ const TABLE = {
   close: {
     DRAFT: "refused",
     OPEN: "allowed",
-    // A posting with shortlisted candidates on it. Closing it is the ordinary way
-    // to end one nobody was picked for, and it used to be impossible.
-    IN_DISCUSSION: "allowed",
-    FULL: "allowed",
-    // Closed out with a placement on it.
     FILLED: "allowed",
     CLOSED: "refused",
-    CLOSED_NO_CANDIDATE: "refused",
     CANCELLED: "refused",
   },
   cancel: {
     DRAFT: "allowed",
     OPEN: "allowed",
-    IN_DISCUSSION: "allowed",
-    FULL: "allowed",
-    // The placement on it was agreed with a candidate: cancelling would leave them
-    // holding a replacement on a posting that no longer exists.
     FILLED: "refused",
     CLOSED: "refused",
-    CLOSED_NO_CANDIDATE: "refused",
     CANCELLED: "refused",
   },
   remove: {
     DRAFT: "allowed",
     OPEN: "allowed",
-    IN_DISCUSSION: "allowed",
-    FULL: "allowed",
     FILLED: "refused",
     CLOSED: "allowed",
-    CLOSED_NO_CANDIDATE: "allowed",
     CANCELLED: "allowed",
   },
 } as const satisfies Record<

@@ -66,7 +66,7 @@ describe("ApplicationsService", () => {
         findUnique: async () => ({
           id: "listing-1",
           createdById: "owner-1",
-          status: "IN_DISCUSSION",
+          status: "OPEN",
           maxApplications: null,
           closedAt: null,
           cancelledAt: null,
@@ -96,7 +96,7 @@ describe("ApplicationsService", () => {
     });
   });
 
-  it("rejects an application and recalculates listing status", async () => {
+  it("rejects an application and keeps the listing open", async () => {
     const application = {
       id: "application-2",
       listingId: "listing-2",
@@ -132,7 +132,7 @@ describe("ApplicationsService", () => {
         findUnique: async () => ({
           id: "listing-2",
           createdById: "owner-1",
-          status: "IN_DISCUSSION",
+          status: "OPEN",
           maxApplications: null,
           closedAt: null,
           cancelledAt: null,
@@ -167,7 +167,7 @@ describe("ApplicationsService", () => {
 
     expect(result.status).toBe("REJECTED");
     expect(result.rejectionReason).toBe("Not a good fit");
-    expect(listingStatusUpdates).toEqual(["OPEN"]);
+    expect(listingStatusUpdates).toEqual([]);
   });
 
   it("throws NotFoundException when application does not exist", async () => {
@@ -322,7 +322,7 @@ describe("ApplicationsService", () => {
     });
   });
 
-  it("withdraws an application and recalculates listing status", async () => {
+  it("withdraws an application and keeps the listing open", async () => {
     const application = {
       id: "application-4",
       listingId: "listing-4",
@@ -354,7 +354,7 @@ describe("ApplicationsService", () => {
         findUnique: async () => ({
           id: "listing-4",
           createdById: "owner-1",
-          status: "IN_DISCUSSION",
+          status: "OPEN",
           maxApplications: null,
           closedAt: null,
           cancelledAt: null,
@@ -389,7 +389,7 @@ describe("ApplicationsService", () => {
 
     expect(result.status).toBe("WITHDRAWN");
     expect(result.withdrawnReason).toBe("Found another opportunity");
-    expect(listingStatusUpdates).toEqual(["OPEN"]);
+    expect(listingStatusUpdates).toEqual([]);
   });
 
   /**
@@ -604,7 +604,7 @@ describe("ApplicationsService", () => {
       return (error?.getResponse() as { code?: string }).code;
     }
 
-    it("records the application and moves the listing into discussion", async () => {
+    it("keeps the listing open when the application arrives", async () => {
       const { listingStatus, service, writtenData } = serviceFor();
 
       const result = await service.create("user-1", {
@@ -620,10 +620,10 @@ describe("ApplicationsService", () => {
       });
       // One application on an uncapped posting: the practice has something to
       // look at, so the posting is no longer just advertised.
-      expect(listingStatus()).toBe("IN_DISCUSSION");
+      expect(listingStatus()).toBe("OPEN");
     });
 
-    it("fills the listing the application brings it to its cap", async () => {
+    it("keeps a capped listing open once it reaches its cap", async () => {
       const { listingStatus, service } = serviceFor({
         listing: { ...openListing, maxApplications: 1 },
         activeCount: 0,
@@ -631,9 +631,9 @@ describe("ApplicationsService", () => {
 
       await service.create("user-1", { listingId: "listing-1" });
 
-      // The count the cap was read against excludes the application being
-      // created, and the derivation is handed the one that includes it.
-      expect(listingStatus()).toBe("FULL");
+      // Capacity is an attribute now, not a status: the cap is enforced by the
+      // create guard, and the posting stays OPEN.
+      expect(listingStatus()).toBe("OPEN");
     });
 
     it("refuses an INSTALLED profile before it reads anything else", async () => {

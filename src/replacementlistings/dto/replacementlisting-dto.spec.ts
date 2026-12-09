@@ -188,17 +188,17 @@ describe("ReplacementListing DTO security", () => {
 
     it("accepts several statuses, comma-separated or repeated", () => {
       const comma = FindReplacementListingsSchema.safeParse({
-        status: "OPEN,FULL",
+        status: "OPEN,FILLED",
       });
       expect(comma.success).toBe(true);
-      if (comma.success) expect(comma.data.status).toEqual(["OPEN", "FULL"]);
+      if (comma.success) expect(comma.data.status).toEqual(["OPEN", "FILLED"]);
 
       const repeated = FindReplacementListingsSchema.safeParse({
-        status: ["OPEN", "FULL"],
+        status: ["OPEN", "FILLED"],
       });
       expect(repeated.success).toBe(true);
       if (repeated.success) {
-        expect(repeated.data.status).toEqual(["OPEN", "FULL"]);
+        expect(repeated.data.status).toEqual(["OPEN", "FILLED"]);
       }
     });
 

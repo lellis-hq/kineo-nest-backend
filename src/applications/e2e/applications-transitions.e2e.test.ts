@@ -202,7 +202,7 @@ beforeEach(async () => {
 });
 
 describe("submitting an application", () => {
-  it("moves the listing to IN_DISCUSSION and answers with the application DTO", async () => {
+  it("moves the listing to OPEN and answers with the application DTO", async () => {
     const world = await seedWorld();
 
     const { status, body } = await applyAsCandidate(
@@ -234,7 +234,7 @@ describe("submitting an application", () => {
     expect(detail.status).toBe(200);
     expect(detail.body.listing).toMatchObject({
       id: world.listing.id,
-      status: "IN_DISCUSSION",
+      status: "OPEN",
       practice: {
         id: world.practiceId,
         name: "Test Practice",
@@ -244,7 +244,7 @@ describe("submitting an application", () => {
     const after = await fx.prisma.replacementListing.findUniqueOrThrow({
       where: { id: world.listing.id },
     });
-    expect(after.status).toBe("IN_DISCUSSION");
+    expect(after.status).toBe("OPEN");
   });
 
   it("answers 409 with a stable code when the candidate applies twice", async () => {
@@ -556,7 +556,7 @@ describe("rejecting an application", () => {
     });
     await fx.prisma.replacementListing.update({
       where: { id: world.listing.id },
-      data: { status: "IN_DISCUSSION" },
+      data: { status: "OPEN" },
     });
 
     const rejected = await request(fx.baseUrl)
@@ -725,7 +725,7 @@ describe("withdrawing an application", () => {
     });
     await fx.prisma.replacementListing.update({
       where: { id: world.listing.id },
-      data: { status: "IN_DISCUSSION" },
+      data: { status: "OPEN" },
     });
 
     const asOwner = await request(fx.baseUrl)
@@ -776,7 +776,7 @@ describe("reopening a rejected application", () => {
     });
     await fx.prisma.replacementListing.update({
       where: { id: world.listing.id },
-      data: { status: "IN_DISCUSSION" },
+      data: { status: "OPEN" },
     });
 
     const rejected = await request(fx.baseUrl)
@@ -799,7 +799,7 @@ describe("reopening a rejected application", () => {
     const listing = await fx.prisma.replacementListing.findUniqueOrThrow({
       where: { id: world.listing.id },
     });
-    expect(listing.status).toBe("IN_DISCUSSION");
+    expect(listing.status).toBe("OPEN");
 
     const ownerEvents = await request(fx.baseUrl)
       .get(`/applications/${application.id}/events`)
@@ -985,7 +985,6 @@ async function expectListingMatchesFacts(listingId: string) {
     deriveListingStatus({
       current: listing.status,
       activeApplications,
-      maxApplications: listing.maxApplications,
       hasActivePlacement: activePlacements > 0,
       closedAt: listing.closedAt,
       cancelledAt: listing.cancelledAt,
