@@ -348,7 +348,10 @@ export class ApplicationsService {
           // return two rows in either order between two pages: offset pagination then
           // repeats one and skips the other. The id breaks the tie.
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          include: { listing: { include: { practice: true } } },
+          include: {
+            listing: { include: { practice: true } },
+            placement: true,
+          },
         }),
         this.prisma.application.count({ where }),
         this.countApplicationsByStatus(unfiltered),
@@ -377,8 +380,84 @@ export class ApplicationsService {
         }),
       ]);
 
+    const listingIds = [...new Set(data.map((row) => row.listingId))];
+    const applicationIds = data.map((row) => row.id);
+    const [activeApplicationCounts, activePlacementCounts, withdrawals] =
+      await Promise.all([
+        this.prisma.application.groupBy({
+          by: ["listingId"],
+          where: {
+            listingId: { in: listingIds },
+            status: { in: ACTIVE_APPLICATION_STATUSES },
+          },
+          _count: { _all: true },
+        }),
+        this.prisma.placement.groupBy({
+          by: ["listingId"],
+          where: { listingId: { in: listingIds }, status: "ACTIVE" },
+          _count: { _all: true },
+        }),
+        this.prisma.applicationEvent.findMany({
+          where: {
+            applicationId: { in: applicationIds },
+            command: "WITHDRAW",
+          },
+          orderBy: { version: "desc" },
+          select: { applicationId: true, payload: true },
+        }),
+      ]);
+    const activeByListing = new Map(
+      activeApplicationCounts.map((entry) => [
+        entry.listingId,
+        entry._count._all,
+      ]),
+    );
+    const placementsByListing = new Map(
+      activePlacementCounts.map((entry) => [
+        entry.listingId,
+        entry._count._all,
+      ]),
+    );
+    const withdrawnFrom = new Map<string, ApplicationStatus>();
+    for (const event of withdrawals) {
+      if (withdrawnFrom.has(event.applicationId)) continue;
+      const previous = previousStatusOf(event.payload);
+      if (previous) withdrawnFrom.set(event.applicationId, previous);
+    }
+
     return {
-      data: data.map(toApplicationDto),
+      data: data.map((row) => ({
+        ...toApplicationDto(row),
+        availableActions: availableActions(
+          {
+            id: row.id,
+            listingId: row.listingId,
+            status: row.status,
+            placement: row.placement
+              ? {
+                  id: row.placement.id,
+                  active: row.placement.status === "ACTIVE",
+                }
+              : null,
+            withdrawnFrom: withdrawnFrom.get(row.id) ?? null,
+          },
+          "CANDIDATE",
+          {
+            listing: {
+              id: row.listing.id,
+              status: row.listing.status,
+              closedAt: row.listing.closedAt,
+              cancelledAt: row.listing.cancelledAt,
+              activeApplications: activeByListing.get(row.listingId) ?? 0,
+              maxApplications: row.listing.maxApplications,
+              activePlacement:
+                (placementsByListing.get(row.listingId) ?? 0) > 0,
+            },
+            siblings: [],
+            rejectedByPlacement: [],
+          },
+        ),
+      })),
       meta: {
         ...paginationMeta(total, page, limit),
         counts,

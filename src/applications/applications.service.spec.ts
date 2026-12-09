@@ -418,6 +418,8 @@ describe("ApplicationsService", () => {
             return 0;
           },
         },
+        placement: { groupBy: async () => [] },
+        applicationEvent: { findMany: async () => [] },
       } as unknown as PrismaService;
 
       return {
