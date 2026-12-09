@@ -1191,3 +1191,62 @@ describe("a listing that has ended", () => {
     expect(withdraw.status).toBe(200);
   });
 });
+
+describe("the placement registry", () => {
+  it("refuses a second active placement on one listing", async () => {
+    const world = await seedWorld();
+    const first = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "ACCEPTED",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    await fx.prisma.placement.create({
+      data: {
+        applicationId: first.id,
+        listingId: world.listing.id,
+        status: "ACTIVE",
+      },
+    });
+
+    const second = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateBProfileId,
+        status: "ACCEPTED",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    const duplicate = await fx.prisma.placement
+      .create({
+        data: {
+          applicationId: second.id,
+          listingId: world.listing.id,
+          status: "ACTIVE",
+        },
+      })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(duplicate).toMatchObject({ code: "P2002" });
+
+    await fx.prisma.placement.update({
+      where: { applicationId: first.id },
+      data: { status: "CANCELLED" },
+    });
+    const freed = await fx.prisma.placement.create({
+      data: {
+        applicationId: second.id,
+        listingId: world.listing.id,
+        status: "ACTIVE",
+      },
+    });
+    expect(freed.status).toBe("ACTIVE");
+  });
+});

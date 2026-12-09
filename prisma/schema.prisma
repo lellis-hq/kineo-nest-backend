@@ -355,6 +355,7 @@ model Placement {
   cancelledAt   DateTime?
   cancelReason  String?
 
+  @@unique([listingId], where: { status: "ACTIVE" }, map: "placement_one_active_per_listing")
   @@index([listingId, status])
   @@map("placement")
 }
