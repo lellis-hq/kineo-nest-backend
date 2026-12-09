@@ -214,7 +214,7 @@ describe("ApplicationsService", () => {
         findUnique: async () => null,
         findFirst: async () => null,
       },
-      placement: { findUnique: async () => null },
+      placement: { findUnique: async () => null, count: async () => 0 },
       replacementListing: {
         findUnique: async () => ({
           id: "listing-3",

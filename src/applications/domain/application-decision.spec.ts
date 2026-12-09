@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { deriveListingStatus } from "../../common/listing-status";
 import type { ApplicationStatus } from "../../generated/prisma/enums";
 import {
+  ALL_COMMANDS,
   type ApplicationView,
   availableActions,
+  type CommandType,
   type DecisionContext,
   decide,
+  project,
 } from "./application-decision";
 
 const view = (overrides: Partial<ApplicationView> = {}): ApplicationView => ({
@@ -26,6 +29,7 @@ const context = (
     cancelledAt: null,
     activeApplications: 1,
     maxApplications: null,
+    activePlacement: false,
   },
   siblings: [],
   rejectedByPlacement: [],
@@ -335,5 +339,145 @@ describe("deriveListingStatus", () => {
         hasActivePlacement: false,
       }),
     ).toBe("IN_DISCUSSION");
+  });
+});
+
+const PRACTICE_MATRIX: Record<CommandType, ApplicationStatus[]> = {
+  SHORTLIST: ["PENDING"],
+  ACCEPT: ["PENDING", "SHORTLISTED"],
+  REJECT: ["PENDING", "SHORTLISTED"],
+  REOPEN: ["SHORTLISTED", "REJECTED"],
+  CANCEL_PLACEMENT: ["ACCEPTED"],
+  WITHDRAW: [],
+  CANCEL_WITHDRAWAL: [],
+};
+
+const CANDIDATE_MATRIX: Record<CommandType, ApplicationStatus[]> = {
+  SHORTLIST: [],
+  ACCEPT: [],
+  REJECT: [],
+  REOPEN: [],
+  CANCEL_PLACEMENT: [],
+  WITHDRAW: ["PENDING", "SHORTLISTED"],
+  CANCEL_WITHDRAWAL: ["WITHDRAWN"],
+};
+
+describe("the full command matrix", () => {
+  const row = (status: ApplicationStatus) =>
+    view({
+      status,
+      placement:
+        status === "ACCEPTED" ? { id: "placement-1", active: true } : null,
+      withdrawnFrom: status === "WITHDRAWN" ? "PENDING" : null,
+    });
+
+  test("allows exactly the documented commands, per status and actor", () => {
+    for (const status of STATUSES) {
+      for (const type of ALL_COMMANDS) {
+        expect(
+          decide(row(status), { type }, "PRACTICE", context()).ok,
+          `practice ${type} from ${status}`,
+        ).toBe(PRACTICE_MATRIX[type].includes(status));
+        expect(
+          decide(row(status), { type }, "CANDIDATE", context()).ok,
+          `candidate ${type} from ${status}`,
+        ).toBe(CANDIDATE_MATRIX[type].includes(status));
+      }
+    }
+  });
+
+  test("refuses an acceptance or a reopen on a listing that has ended", () => {
+    for (const listing of [
+      { ...context().listing, status: "CLOSED" as const },
+      { ...context().listing, status: "CANCELLED" as const },
+      { ...context().listing, status: "FILLED" as const },
+      { ...context().listing, closedAt: new Date() },
+      { ...context().listing, cancelledAt: new Date() },
+    ]) {
+      expect(
+        decide(view(), { type: "ACCEPT" }, "PRACTICE", {
+          ...context(),
+          listing,
+        }).ok,
+      ).toBe(false);
+      expect(
+        decide(view({ status: "REJECTED" }), { type: "REOPEN" }, "PRACTICE", {
+          ...context(),
+          listing,
+        }).ok,
+      ).toBe(false);
+    }
+  });
+
+  test("refuses a second acceptance while a placement is active", () => {
+    const outcome = decide(view(), { type: "ACCEPT" }, "PRACTICE", {
+      ...context(),
+      listing: { ...context().listing, activePlacement: true },
+    });
+
+    expect(outcome).toEqual({ ok: false, refusal: "LISTING_NOT_ACCEPTING" });
+  });
+});
+
+describe("project", () => {
+  const stored = (
+    overrides: Partial<Parameters<typeof project>[0][number]>,
+  ) => ({
+    command: "SUBMIT" as const,
+    toStatus: "PENDING" as const,
+    decisionSource: null,
+    reason: null,
+    createdAt: new Date("2026-08-20T08:00:00.000Z"),
+    ...overrides,
+  });
+
+  test("returns null for an empty stream", () => {
+    expect(project([])).toBeNull();
+  });
+
+  test("replays a rejection, a reopen and an acceptance", () => {
+    const projection = project([
+      stored({}),
+      stored({
+        command: "REJECT",
+        toStatus: "REJECTED",
+        decisionSource: "PRACTICE_REJECTED",
+        reason: "No fit",
+        createdAt: new Date("2026-08-21T08:00:00.000Z"),
+      }),
+      stored({
+        command: "REOPEN",
+        createdAt: new Date("2026-08-22T08:00:00.000Z"),
+      }),
+      stored({
+        command: "ACCEPT",
+        toStatus: "ACCEPTED",
+        decisionSource: "PRACTICE_ACCEPTED",
+        createdAt: new Date("2026-08-23T08:00:00.000Z"),
+      }),
+    ]);
+
+    expect(projection).toMatchObject({
+      status: "ACCEPTED",
+      decisionSource: "PRACTICE_ACCEPTED",
+      rejectionReason: null,
+      placementActive: true,
+    });
+  });
+
+  test("keeps the answered stamp through a withdrawal and clears it on reopen", () => {
+    const withdrawn = project([
+      stored({ command: "SHORTLIST", toStatus: "SHORTLISTED" }),
+      stored({ command: "WITHDRAW", toStatus: "WITHDRAWN" }),
+    ]);
+    expect(withdrawn?.respondedAt).not.toBeNull();
+
+    const reopened = project([
+      stored({ command: "SHORTLIST", toStatus: "SHORTLISTED" }),
+      stored({ command: "WITHDRAW", toStatus: "WITHDRAWN" }),
+      stored({ command: "CANCEL_WITHDRAWAL", toStatus: "SHORTLISTED" }),
+      stored({ command: "REOPEN", toStatus: "PENDING" }),
+    ]);
+    expect(reopened?.respondedAt).toBeNull();
   });
 });

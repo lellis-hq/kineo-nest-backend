@@ -32,6 +32,7 @@ export interface ListingContext {
   cancelledAt: Date | null;
   activeApplications: number;
   maxApplications: number | null;
+  activePlacement: boolean;
 }
 
 export interface SiblingView {
@@ -190,7 +191,7 @@ export function decide(
 
     case "ACCEPT": {
       if (!isActive(view.status)) return refuse("NOT_ACCEPTABLE");
-      if (isListingEnded(context.listing))
+      if (isListingEnded(context.listing) || context.listing.activePlacement)
         return refuse("LISTING_NOT_ACCEPTING");
       const placementId = context.placementId ?? "";
       const events: PlannedEvent[] = [
@@ -345,4 +346,61 @@ export function availableActions(
   return ALL_COMMANDS.filter(
     (type) => decide(view, { type }, actor, guardContext).ok,
   );
+}
+
+export interface StoredEventView {
+  command: ApplicationCommand;
+  toStatus: ApplicationStatus;
+  decisionSource: DecisionSource | null;
+  reason: string | null;
+  createdAt: Date;
+}
+
+export interface ApplicationProjection {
+  status: ApplicationStatus;
+  decisionSource: DecisionSource | null;
+  rejectionReason: string | null;
+  withdrawnReason: string | null;
+  respondedAt: Date | null;
+  placementActive: boolean;
+}
+
+export function project(
+  events: StoredEventView[],
+): ApplicationProjection | null {
+  if (events.length === 0) {
+    return null;
+  }
+
+  let projection: ApplicationProjection = {
+    status: "PENDING",
+    decisionSource: null,
+    rejectionReason: null,
+    withdrawnReason: null,
+    respondedAt: null,
+    placementActive: false,
+  };
+
+  for (const event of events) {
+    projection = {
+      status: event.toStatus,
+      decisionSource: event.decisionSource,
+      rejectionReason: event.toStatus === "REJECTED" ? event.reason : null,
+      withdrawnReason: event.toStatus === "WITHDRAWN" ? event.reason : null,
+      respondedAt:
+        event.toStatus === "PENDING"
+          ? null
+          : event.toStatus === "WITHDRAWN"
+            ? projection.respondedAt
+            : event.createdAt,
+      placementActive:
+        event.command === "ACCEPT"
+          ? true
+          : event.command === "CANCEL_PLACEMENT"
+            ? false
+            : projection.placementActive,
+    };
+  }
+
+  return projection;
 }

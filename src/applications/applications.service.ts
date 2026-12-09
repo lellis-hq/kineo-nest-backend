@@ -279,6 +279,7 @@ export class ApplicationsService {
         cancelledAt: listing.cancelledAt,
         activeApplications: (counts.PENDING ?? 0) + (counts.SHORTLISTED ?? 0),
         maxApplications: listing.maxApplications,
+        activePlacement: listing.status === "FILLED",
       },
       siblings: [],
       rejectedByPlacement: [],
@@ -460,6 +461,7 @@ export class ApplicationsService {
             cancelledAt: application.listing.cancelledAt,
             activeApplications,
             maxApplications: application.listing.maxApplications,
+            activePlacement: application.listing.status === "FILLED",
           },
           siblings: [],
           rejectedByPlacement: [],
@@ -760,6 +762,9 @@ export class ApplicationsService {
         status: { in: ACTIVE_APPLICATION_STATUSES },
       },
     });
+    const activePlacements = await tx.placement.count({
+      where: { listingId: application.listingId, status: "ACTIVE" },
+    });
     const rejectedByPlacement = placement
       ? await rejectedByPlacementEvents(tx, application.listingId, placement.id)
       : [];
@@ -772,6 +777,7 @@ export class ApplicationsService {
         cancelledAt: listing.cancelledAt,
         activeApplications,
         maxApplications: listing.maxApplications,
+        activePlacement: activePlacements > 0,
       },
       siblings,
       rejectedByPlacement,
