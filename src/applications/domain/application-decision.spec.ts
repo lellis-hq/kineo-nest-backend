@@ -80,7 +80,7 @@ describe("decide", () => {
           listing: { ...context().listing, status: "FILLED" },
         }),
       ),
-    ).toEqual({ ok: false, refusal: "LISTING_NOT_ACCEPTING" });
+    ).toEqual({ ok: false, refusal: "LISTING_ENDED" });
   });
 
   test("accepting rejects every sibling and records why", () => {
@@ -151,7 +151,7 @@ describe("decide", () => {
           listing: { ...context().listing, cancelledAt: new Date() },
         }),
       ),
-    ).toEqual({ ok: false, refusal: "LISTING_NOT_ACCEPTING" });
+    ).toEqual({ ok: false, refusal: "LISTING_ENDED" });
   });
 
   test("cancels a withdrawal back to the status it left", () => {
@@ -406,6 +406,41 @@ describe("the full command matrix", () => {
           listing,
         }).ok,
       ).toBe(false);
+    }
+  });
+
+  test("ends every ordinary action with the listing, the withdrawal aside", () => {
+    for (const status of [
+      "FILLED",
+      "CLOSED",
+      "CLOSED_NO_CANDIDATE",
+      "CANCELLED",
+    ] as const) {
+      const listing = { ...context().listing, status };
+      for (const type of ALL_COMMANDS) {
+        if (type === "CANCEL_PLACEMENT" || type === "WITHDRAW") continue;
+        expect(
+          decide(row("PENDING"), { type }, "PRACTICE", {
+            ...context(),
+            listing,
+          }).ok,
+          `practice ${type} on ${status}`,
+        ).toBe(false);
+        expect(
+          decide(row("PENDING"), { type }, "CANDIDATE", {
+            ...context(),
+            listing,
+          }).ok,
+          `candidate ${type} on ${status}`,
+        ).toBe(false);
+      }
+      expect(
+        decide(row("PENDING"), { type: "WITHDRAW" }, "CANDIDATE", {
+          ...context(),
+          listing,
+        }).ok,
+        `withdraw on ${status}`,
+      ).toBe(true);
     }
   });
 

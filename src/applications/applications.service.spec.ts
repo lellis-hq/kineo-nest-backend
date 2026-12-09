@@ -1172,7 +1172,7 @@ describe("ApplicationsService", () => {
 
         expect(error).toBeInstanceOf(BadRequestException);
         expect((error?.getResponse() as { code?: string }).code).toBe(
-          REFUSAL_CODES.applicationListingNotAccepting,
+          REFUSAL_CODES.applicationListingEnded,
         );
       });
 

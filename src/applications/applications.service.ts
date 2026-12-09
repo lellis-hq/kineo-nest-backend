@@ -961,6 +961,11 @@ function refusalFor(code: DecisionRefusal): Error {
         REFUSAL_CODES.applicationListingNotAccepting,
         "This listing can no longer accept an application",
       );
+    case "LISTING_ENDED":
+      return refusal(
+        REFUSAL_CODES.applicationListingEnded,
+        "This listing is no longer open, so its applications can no longer be changed",
+      );
   }
 }
 

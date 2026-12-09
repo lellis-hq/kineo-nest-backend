@@ -28,6 +28,7 @@ export const REFUSAL_CODES = {
   applicationNotWithdrawable: "APPLICATION_NOT_WITHDRAWABLE",
   applicationNotListingOwner: "APPLICATION_NOT_LISTING_OWNER",
   applicationListingNotAccepting: "APPLICATION_LISTING_NOT_ACCEPTING",
+  applicationListingEnded: "APPLICATION_LISTING_ENDED",
   applicationListingLimitReached: "APPLICATION_LISTING_LIMIT_REACHED",
   applicationAlreadyExists: "APPLICATION_ALREADY_EXISTS",
   applicationQuotaReached: "APPLICATION_QUOTA_REACHED",

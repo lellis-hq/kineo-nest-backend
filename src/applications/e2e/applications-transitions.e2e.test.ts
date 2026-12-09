@@ -623,7 +623,7 @@ describe("accepting an application", () => {
       .patch(`/applications/${application.id}/accept`)
       .set("Cookie", world.ownerCookies);
     expect(again.status).toBe(400);
-    expect(again.body.code).toBe(REFUSAL_CODES.applicationNotAcceptable);
+    expect(again.body.code).toBe(REFUSAL_CODES.applicationListingEnded);
   });
 
   it("refuses to accept onto a listing that has left circulation", async () => {
@@ -646,9 +646,7 @@ describe("accepting an application", () => {
       .patch(`/applications/${application.id}/accept`)
       .set("Cookie", world.ownerCookies);
     expect(response.status).toBe(400);
-    expect(response.body.code).toBe(
-      REFUSAL_CODES.applicationListingNotAccepting,
-    );
+    expect(response.body.code).toBe(REFUSAL_CODES.applicationListingEnded);
   });
 });
 
@@ -871,7 +869,7 @@ describe("reopening a rejected application", () => {
       .set("Cookie", world.ownerCookies);
     expect(reopenedSibling.status).toBe(400);
     expect(reopenedSibling.body.code).toBe(
-      REFUSAL_CODES.applicationListingNotAccepting,
+      REFUSAL_CODES.applicationListingEnded,
     );
   });
 });
@@ -1155,5 +1153,42 @@ describe("two acceptances racing", () => {
     });
     expect(placements).toBe(1);
     await expectListingMatchesFacts(world.listing.id);
+  });
+});
+
+describe("a listing that has ended", () => {
+  it("closes its candidates' actions, the withdrawal aside", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    await fx.prisma.replacementListing.update({
+      where: { id: world.listing.id },
+      data: { status: "CLOSED", closedAt: new Date() },
+    });
+
+    const detail = await request(fx.baseUrl)
+      .get(`/applications/${application.id}`)
+      .set("Cookie", world.ownerCookies)
+      .expect(200);
+    expect(detail.body.availableActions).toEqual([]);
+
+    const shortlist = await request(fx.baseUrl)
+      .patch(`/applications/${application.id}/shortlist`)
+      .set("Cookie", world.ownerCookies);
+    expect(shortlist.status).toBe(400);
+    expect(shortlist.body.code).toBe(REFUSAL_CODES.applicationListingEnded);
+
+    const withdraw = await request(fx.baseUrl)
+      .patch(`/applications/${application.id}/withdraw`)
+      .set("Cookie", await signIn(fx.baseUrl, world.candidateAEmail, PASSWORD))
+      .send({});
+    expect(withdraw.status).toBe(200);
   });
 });

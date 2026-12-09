@@ -76,7 +76,8 @@ export type DecisionRefusal =
   | "NOT_REJECTABLE"
   | "NOT_WITHDRAWABLE"
   | "NOT_REOPENABLE"
-  | "LISTING_NOT_ACCEPTING";
+  | "LISTING_NOT_ACCEPTING"
+  | "LISTING_ENDED";
 
 export interface PlannedEvent {
   applicationId: string;
@@ -177,6 +178,14 @@ export function decide(
     return refuse("NOT_AUTHORIZED");
   }
 
+  if (
+    command.type !== "CANCEL_PLACEMENT" &&
+    command.type !== "WITHDRAW" &&
+    isListingEnded(context.listing)
+  ) {
+    return refuse("LISTING_ENDED");
+  }
+
   switch (command.type) {
     case "SHORTLIST": {
       if (view.status !== "PENDING") return refuse("NOT_SHORTLISTABLE");
@@ -191,7 +200,7 @@ export function decide(
 
     case "ACCEPT": {
       if (!isActive(view.status)) return refuse("NOT_ACCEPTABLE");
-      if (isListingEnded(context.listing) || context.listing.activePlacement)
+      if (context.listing.activePlacement)
         return refuse("LISTING_NOT_ACCEPTING");
       const placementId = context.placementId ?? "";
       const events: PlannedEvent[] = [
@@ -264,8 +273,6 @@ export function decide(
       if (view.status !== "REJECTED" && view.status !== "SHORTLISTED") {
         return refuse("NOT_REOPENABLE");
       }
-      if (isListingEnded(context.listing))
-        return refuse("LISTING_NOT_ACCEPTING");
       return {
         ok: true,
         decision: {
