@@ -54,7 +54,7 @@ The two file read routes are the exception: they use `@OptionalAuth()`. Avatars 
 
 ## Idempotency
 
-The decision routes (`shortlist`, `accept`, `reject`, `reopen`, `withdraw`, `cancel-placement`, `cancel-withdrawal`) accept an `Idempotency-Key` header. A retry carrying the same key gets the first response instead of applying the decision twice; the same key reused for another request answers `422`. The key is scoped to the signed-in user, and stored records expire after 24 hours.
+The decision routes (`shortlist`, `accept`, `reject`, `reopen`, `withdraw`, `cancel-placement`, `cancel-withdrawal`) require an `Idempotency-Key` header (`400` without it). A retry carrying the same key gets the first response instead of applying the decision twice; a concurrent one answers `409` with `Retry-After`, and the same key reused for another request answers `422`. The key is scoped to the signed-in user, and stored records expire after 24 hours. See [Configuration](configuration.md#idempotency) for the encryption of stored receipts.
 
 ## Error semantics
 
