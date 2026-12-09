@@ -57,23 +57,43 @@ describe("deriveListingStatus", () => {
     ).toBe(ListingStatus.IN_DISCUSSION);
   });
 
-  it("never resurrects a terminal listing", () => {
+  it("keeps a closure while its fact is set", () => {
     for (const current of TERMINAL_LISTING_STATUSES) {
       expect(
         deriveListingStatus({
           current,
           activeApplications: 0,
           maxApplications: null,
+          closedAt: new Date(),
         }),
-      ).toBe(current);
+      ).toBe(ListingStatus.CLOSED_NO_CANDIDATE);
       expect(
         deriveListingStatus({
           current,
           activeApplications: 5,
           maxApplications: 1,
+          closedAt: new Date(),
         }),
-      ).toBe(current);
+      ).toBe(ListingStatus.CLOSED);
+      expect(
+        deriveListingStatus({
+          current,
+          activeApplications: 0,
+          maxApplications: null,
+          cancelledAt: new Date(),
+        }),
+      ).toBe(ListingStatus.CANCELLED);
     }
+  });
+
+  it("falls back to capacity once the facts are gone", () => {
+    expect(
+      deriveListingStatus({
+        current: ListingStatus.FILLED,
+        activeApplications: 1,
+        maxApplications: null,
+      }),
+    ).toBe(ListingStatus.IN_DISCUSSION);
   });
 
   it("never publishes a draft", () => {

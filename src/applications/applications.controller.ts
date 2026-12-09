@@ -27,6 +27,7 @@ import { ThrottleWithConfig } from "../common/throttle";
 import { StoredFileDto } from "../files/entities/file.entity";
 import { FilesService } from "../files/files.service";
 import { ApplicationsService } from "./applications.service";
+import { CancelPlacementDto } from "./dto/cancel-placement.dto";
 import { CreateApplicationDto } from "./dto/create-application.dto";
 import { FindApplicationsDto } from "./dto/find-applications.dto";
 import { RejectApplicationDto } from "./dto/reject-application.dto";
@@ -290,6 +291,36 @@ export class ApplicationsController {
     @Body() dto: WithdrawApplicationDto,
   ) {
     return this.applicationsService.withdraw(id, session.user.id, dto);
+  }
+
+  @Patch(":id/cancel-placement")
+  @ApiOperation({ summary: "Cancel the placement of an accepted application" })
+  @ApiBadRequest("Application has no active placement")
+  @ApiResponse({
+    status: 200,
+    description: "The application, pending again",
+    type: Application,
+  })
+  @ZodSerializerDto(Application)
+  cancelPlacement(
+    @Session() session: UserSession,
+    @Param("id") id: string,
+    @Body() dto: CancelPlacementDto,
+  ) {
+    return this.applicationsService.cancelPlacement(id, session.user.id, dto);
+  }
+
+  @Patch(":id/cancel-withdrawal")
+  @ApiOperation({ summary: "Cancel your own withdrawal" })
+  @ApiBadRequest("Application has not been withdrawn")
+  @ApiResponse({
+    status: 200,
+    description: "The application, back in its previous status",
+    type: Application,
+  })
+  @ZodSerializerDto(Application)
+  cancelWithdrawal(@Session() session: UserSession, @Param("id") id: string) {
+    return this.applicationsService.cancelWithdrawal(id, session.user.id);
   }
 
   @Patch(":id")

@@ -140,6 +140,27 @@ enum ApplicationActor {
   SYSTEM
 }
 
+enum ApplicationCommand {
+  LEGACY
+  SUBMIT
+  SHORTLIST
+  ACCEPT
+  REJECT
+  WITHDRAW
+  REOPEN
+  CANCEL_WITHDRAWAL
+  CANCEL_PLACEMENT
+  REJECTED_BY_PLACEMENT
+  REACTIVATED
+  LISTING_ENDED
+  ACCOUNT_ERASED
+}
+
+enum PlacementStatus {
+  ACTIVE
+  CANCELLED
+}
+
 enum ListingStatus {
   DRAFT
   OPEN
@@ -260,10 +281,13 @@ model ReplacementListing {
   urgent          Boolean       @default(false)
   description     String?
   maxApplications Int?
+  closedAt        DateTime?
+  cancelledAt     DateTime?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   applications    Application[]
   images          StoredFile[]
+  placements      Placement[]
 
   // Not partial, unlike the two they replace. `status` is always sent as a
   // parameter, and a partial index whose predicate is a literal is invisible to
@@ -296,6 +320,7 @@ model Application {
   updatedAt       DateTime           @updatedAt
   files           StoredFile[]
   events          ApplicationEvent[]
+  placement       Placement?
 
   @@unique([listingId, applicantId])
   @@index([applicantId, status])
@@ -306,15 +331,35 @@ model ApplicationEvent {
   id             String             @id @default(cuid())
   applicationId  String
   application    Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  version        Int
+  command        ApplicationCommand
   fromStatus     ApplicationStatus?
   toStatus       ApplicationStatus
   actor          ApplicationActor
   decisionSource DecisionSource?
   reason         String?
+  payload        Json?
+  commandId      String             @unique
   createdAt      DateTime           @default(now())
 
+  @@unique([applicationId, version])
   @@index([applicationId, createdAt])
   @@map("application_event")
+}
+
+model Placement {
+  id            String             @id @default(cuid())
+  applicationId String             @unique
+  application   Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  listingId     String
+  listing       ReplacementListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  status        PlacementStatus    @default(ACTIVE)
+  acceptedAt    DateTime           @default(now())
+  cancelledAt   DateTime?
+  cancelReason  String?
+
+  @@index([listingId, status])
+  @@map("placement")
 }
 
 /// GDPR accountability trail (art. 5(2), 17): records each account-deletion

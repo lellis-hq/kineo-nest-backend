@@ -156,6 +156,7 @@ export async function anonymizeAccount(
         toStatus: "REJECTED" as const,
         actor: "SYSTEM" as const,
         decisionSource: "SYSTEM" as const,
+        command: "ACCOUNT_ERASED" as const,
       })),
     );
   }
@@ -236,6 +237,7 @@ export async function anonymizeAccount(
       toStatus: "WITHDRAWN" as const,
       actor: "SYSTEM" as const,
       decisionSource: "SYSTEM" as const,
+      command: "ACCOUNT_ERASED" as const,
     })),
   );
 

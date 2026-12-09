@@ -873,3 +873,87 @@ describe("reopening a rejected application", () => {
     );
   });
 });
+
+describe("cancelling a placement", () => {
+  it("restores the runner-up and takes the listing out of FILLED", async () => {
+    const world = await seedWorld();
+    const winner = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "SHORTLISTED",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const runnerUp = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateBProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await request(fx.baseUrl)
+      .patch(`/applications/${winner.id}/accept`)
+      .set("Cookie", world.ownerCookies)
+      .expect(200);
+
+    const cancelled = await request(fx.baseUrl)
+      .patch(`/applications/${winner.id}/cancel-placement`)
+      .set("Cookie", world.ownerCookies)
+      .send({ reason: "Erreur de sélection" });
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body).toMatchObject({ status: "PENDING" });
+
+    const placement = await fx.prisma.placement.findUniqueOrThrow({
+      where: { applicationId: winner.id },
+    });
+    expect(placement.status).toBe("CANCELLED");
+    expect(placement.cancelReason).toBe("Erreur de sélection");
+
+    const restored = await fx.prisma.application.findUniqueOrThrow({
+      where: { id: runnerUp.id },
+    });
+    expect(restored.status).toBe("PENDING");
+
+    const listing = await fx.prisma.replacementListing.findUniqueOrThrow({
+      where: { id: world.listing.id },
+    });
+    expect(listing.status).not.toBe("FILLED");
+  });
+});
+
+describe("cancelling a withdrawal", () => {
+  it("puts the candidate back in the status they left", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "SHORTLISTED",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const candidateCookies = await signIn(
+      fx.baseUrl,
+      world.candidateAEmail,
+      PASSWORD,
+    );
+
+    await request(fx.baseUrl)
+      .patch(`/applications/${application.id}/withdraw`)
+      .set("Cookie", candidateCookies)
+      .send({ withdrawnReason: "J'ai pris un autre poste" })
+      .expect(200);
+
+    const restored = await request(fx.baseUrl)
+      .patch(`/applications/${application.id}/cancel-withdrawal`)
+      .set("Cookie", candidateCookies);
+    expect(restored.status).toBe(200);
+    expect(restored.body).toMatchObject({ status: "SHORTLISTED" });
+  });
+});

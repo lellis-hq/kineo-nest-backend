@@ -91,21 +91,36 @@ export function deriveListingStatus(input: {
   current: ListingStatus;
   activeApplications: number;
   maxApplications: number | null;
+  hasActivePlacement?: boolean;
+  closedAt?: Date | null;
+  cancelledAt?: Date | null;
 }): ListingStatus {
-  const { current, activeApplications, maxApplications } = input;
-
-  if (
-    isTerminalListingStatus(current) ||
-    MANUAL_LISTING_STATUSES.includes(current)
-  ) {
-    return current;
+  if (input.cancelledAt) {
+    return "CANCELLED";
   }
 
-  if (activeApplications === 0) {
+  if (input.closedAt) {
+    return input.hasActivePlacement || input.activeApplications > 0
+      ? "CLOSED"
+      : "CLOSED_NO_CANDIDATE";
+  }
+
+  if (input.hasActivePlacement) {
+    return "FILLED";
+  }
+
+  if (input.current === "DRAFT") {
+    return "DRAFT";
+  }
+
+  if (input.activeApplications === 0) {
     return "OPEN";
   }
 
-  if (maxApplications && activeApplications >= maxApplications) {
+  if (
+    input.maxApplications &&
+    input.activeApplications >= input.maxApplications
+  ) {
     return "FULL";
   }
 
@@ -144,14 +159,20 @@ export async function recalcListingStatus(
     return;
   }
 
-  const activeApplications = await tx.application.count({
-    where: { listingId, status: { in: ACTIVE_APPLICATION_STATUSES } },
-  });
+  const [activeApplications, activePlacements] = await Promise.all([
+    tx.application.count({
+      where: { listingId, status: { in: ACTIVE_APPLICATION_STATUSES } },
+    }),
+    tx.placement.count({ where: { listingId, status: "ACTIVE" } }),
+  ]);
 
   const status = deriveListingStatus({
     current: listing.status,
     activeApplications,
     maxApplications: listing.maxApplications,
+    hasActivePlacement: activePlacements > 0,
+    closedAt: listing.closedAt,
+    cancelledAt: listing.cancelledAt,
   });
 
   if (status !== listing.status) {

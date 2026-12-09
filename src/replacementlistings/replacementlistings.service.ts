@@ -83,6 +83,7 @@ async function rejectActiveApplicationsOnListing(
       toStatus: "REJECTED" as const,
       actor: "PLATFORM" as const,
       decisionSource: "PRACTICE_REJECTED" as const,
+      command: "LISTING_ENDED" as const,
       reason,
       createdAt: at,
     })),
@@ -1256,13 +1257,10 @@ export class ReplacementlistingsService {
         // closed with nobody retained, candidates or not. Both leave circulation,
         // and a candidate who was shortlisted has to be able to tell the two
         // apart — which the reason below also does.
-        const closed = await tx.replacementListing.update({
+        const now = new Date();
+        await tx.replacementListing.update({
           where: { id },
-          data: {
-            status:
-              listing.status === "FILLED" ? "CLOSED" : "CLOSED_NO_CANDIDATE",
-          },
-          include: APPLICATIONS_COUNT_INCLUDE,
+          data: { closedAt: now },
         });
 
         // Inside the transaction, like in `cancel`: a candidate who applies
@@ -1272,10 +1270,15 @@ export class ReplacementlistingsService {
           tx,
           id,
           PLATFORM_REJECTION_REASONS.listingWithdrawn,
-          new Date(),
+          now,
         );
 
-        return closed;
+        await recalcListingStatus(tx, id);
+
+        return tx.replacementListing.findUniqueOrThrow({
+          where: { id },
+          include: APPLICATIONS_COUNT_INCLUDE,
+        });
       },
     );
 
@@ -1313,9 +1316,15 @@ export class ReplacementlistingsService {
           now,
         );
 
-        return tx.replacementListing.update({
+        await tx.replacementListing.update({
           where: { id },
-          data: { status: "CANCELLED" },
+          data: { cancelledAt: now },
+        });
+
+        await recalcListingStatus(tx, id);
+
+        return tx.replacementListing.findUniqueOrThrow({
+          where: { id },
           include: APPLICATIONS_COUNT_INCLUDE,
         });
       },

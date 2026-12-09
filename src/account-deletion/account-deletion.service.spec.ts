@@ -134,7 +134,11 @@ function makeService(scenario: Scenario) {
       },
       count: async () => scenario.externalActiveCount ?? 0,
     },
-    applicationEvent: { createMany: async () => ({ count: 0 }) },
+    applicationEvent: {
+      createMany: async () => ({ count: 0 }),
+      groupBy: async () => [],
+    },
+    placement: { count: async () => 0 },
     session: {
       deleteMany: async () => {
         calls.push("session.deleteMany");

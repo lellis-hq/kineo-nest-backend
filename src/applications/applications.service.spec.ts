@@ -17,6 +17,7 @@ describe("ApplicationsService", () => {
   it("accepts an application in a serializable transaction and rejects active alternatives", async () => {
     let transactionOptions: unknown;
     let rejectedAlternatives = false;
+    let placementCreated = false;
     const application = {
       id: "application-1",
       listingId: "listing-1",
@@ -30,30 +31,45 @@ describe("ApplicationsService", () => {
       createdAt: new Date("2026-08-20T08:00:00.000Z"),
       updatedAt: new Date("2026-08-20T08:00:00.000Z"),
     };
+    const accepted = {
+      ...application,
+      status: "ACCEPTED",
+      respondedAt: new Date(),
+    };
     const transactionClient = {
       profile: { findUnique: async () => ({ id: "owner-1" }) },
       application: {
         findUnique: async () => application,
-        findMany: async () => [],
-        update: async () => ({
-          ...application,
-          status: "ACCEPTED",
-          respondedAt: new Date(),
-        }),
-        updateMany: async () => {
-          rejectedAlternatives = true;
-          return { count: 1 };
+        findUniqueOrThrow: async () => accepted,
+        findMany: async () => [{ id: "application-2", status: "PENDING" }],
+        count: async () => 1,
+        update: async ({ where }: { where: { id: string } }) => {
+          if (where.id === "application-2") rejectedAlternatives = true;
+          return where.id === application.id ? accepted : application;
         },
       },
       applicationEvent: {
+        findUnique: async () => null,
+        findFirst: async () => null,
+        aggregate: async () => ({ _max: { version: 0 } }),
         create: async () => ({}),
-        createMany: async () => ({ count: 0 }),
+      },
+      placement: {
+        findUnique: async () => null,
+        create: async () => {
+          placementCreated = true;
+          return {};
+        },
+        count: async () => 0,
       },
       replacementListing: {
         findUnique: async () => ({
           id: "listing-1",
           createdById: "owner-1",
           status: "IN_DISCUSSION",
+          maxApplications: null,
+          closedAt: null,
+          cancelledAt: null,
         }),
         update: async () => ({ count: 1 }),
       },
@@ -74,6 +90,7 @@ describe("ApplicationsService", () => {
 
     expect(result.status).toBe("ACCEPTED");
     expect(rejectedAlternatives).toBe(true);
+    expect(placementCreated).toBe(true);
     expect(transactionOptions).toMatchObject({
       isolationLevel: "Serializable",
     });
@@ -98,6 +115,11 @@ describe("ApplicationsService", () => {
       profile: { findUnique: async () => ({ id: "owner-1" }) },
       application: {
         findUnique: async () => application,
+        findUniqueOrThrow: async () => ({
+          ...application,
+          status: "REJECTED",
+        }),
+        findMany: async () => [],
         update: async () => ({
           ...application,
           status: "REJECTED",
@@ -112,13 +134,24 @@ describe("ApplicationsService", () => {
           createdById: "owner-1",
           status: "IN_DISCUSSION",
           maxApplications: null,
+          closedAt: null,
+          cancelledAt: null,
         }),
         update: async ({ data }: { data: { status: string } }) => {
           listingStatusUpdates.push(data.status);
           return { ...application, ...data };
         },
       },
-      applicationEvent: { create: async () => ({}) },
+      applicationEvent: {
+        findUnique: async () => null,
+        findFirst: async () => null,
+        aggregate: async () => ({ _max: { version: 0 } }),
+        create: async () => ({}),
+      },
+      placement: {
+        findUnique: async () => null,
+        count: async () => 0,
+      },
     };
     const prisma = {
       $transaction: async (
@@ -172,12 +205,24 @@ describe("ApplicationsService", () => {
     };
     const transactionClient = {
       profile: { findUnique: async () => ({ id: "owner-1" }) },
-      application: { findUnique: async () => application },
+      application: {
+        findUnique: async () => application,
+        findMany: async () => [],
+        count: async () => 0,
+      },
+      applicationEvent: {
+        findUnique: async () => null,
+        findFirst: async () => null,
+      },
+      placement: { findUnique: async () => null },
       replacementListing: {
         findUnique: async () => ({
           id: "listing-3",
           createdById: "owner-1",
           status: "FILLED",
+          closedAt: null,
+          cancelledAt: null,
+          maxApplications: null,
         }),
       },
     };
@@ -296,6 +341,8 @@ describe("ApplicationsService", () => {
       profile: { findUnique: async () => ({ id: "applicant-4" }) },
       application: {
         findUnique: async () => application,
+        findUniqueOrThrow: async () => application,
+        findMany: async () => [],
         update: async () => ({
           ...application,
           status: "WITHDRAWN",
@@ -309,13 +356,24 @@ describe("ApplicationsService", () => {
           createdById: "owner-1",
           status: "IN_DISCUSSION",
           maxApplications: null,
+          closedAt: null,
+          cancelledAt: null,
         }),
         update: async ({ data }: { data: { status: string } }) => {
           listingStatusUpdates.push(data.status);
           return { ...application, ...data };
         },
       },
-      applicationEvent: { create: async () => ({}) },
+      applicationEvent: {
+        findUnique: async () => null,
+        findFirst: async () => null,
+        aggregate: async () => ({ _max: { version: 0 } }),
+        create: async () => ({}),
+      },
+      placement: {
+        findUnique: async () => null,
+        count: async () => 0,
+      },
     };
     const prisma = {
       $transaction: async (
@@ -509,7 +567,10 @@ describe("ApplicationsService", () => {
             return { ...openListing, ...data };
           },
         },
-        applicationEvent: { create: async () => ({}) },
+        applicationEvent: {
+          aggregate: async () => ({ _max: { version: 0 } }),
+          create: async () => ({}),
+        },
       };
 
       const prisma = {
@@ -862,6 +923,8 @@ describe("ApplicationsService", () => {
         profile: { findUnique: async () => ({ id: profileId }) },
         application: {
           findUnique: async () => views.row,
+          findUniqueOrThrow: async () => views.commit,
+          findMany: async () => [],
           update: async (args: {
             where: { id: string; status?: string };
             data: Record<string, unknown>;
@@ -895,10 +958,17 @@ describe("ApplicationsService", () => {
           count: async () => 0,
         },
         applicationEvent: {
+          findUnique: async () => null,
+          findFirst: async () => null,
+          aggregate: async () => ({ _max: { version: 0 } }),
           create: async ({ data }: { data: Record<string, unknown> }) => {
             events.push(data);
             return {};
           },
+        },
+        placement: {
+          findUnique: async () => null,
+          count: async () => 0,
         },
         replacementListing: {
           findUnique: async () => ({

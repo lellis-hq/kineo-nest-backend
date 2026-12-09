@@ -9,6 +9,7 @@ import {
   ProfileType,
   Specialty,
 } from "../../generated/prisma/enums";
+import { ALL_COMMANDS } from "../domain/application-decision";
 import { REJECTION_BUCKETS } from "../rejection-buckets";
 
 /**
@@ -87,6 +88,7 @@ export const ApplicationSchema = z.object({
   respondedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  availableActions: z.array(z.enum(ALL_COMMANDS)).optional(),
   listing: ApplicationListingSchema.optional(),
   applicant: ApplicationApplicantSchema.optional(),
 });

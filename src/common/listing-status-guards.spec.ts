@@ -86,6 +86,7 @@ function listingsService(status: ListingStatus) {
       },
     },
     applicationEvent: { createMany: async () => ({ count: 0 }) },
+    placement: { count: async () => 0 },
   };
 
   // `close` and `remove` read the listing outside the transaction, through
@@ -116,6 +117,7 @@ function listingsService(status: ListingStatus) {
       },
     },
     applicationEvent: { createMany: async () => ({ count: 0 }) },
+    placement: { count: async () => 0 },
   };
 
   // Whether this run went through `$transaction`, and therefore whether its reads

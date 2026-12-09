@@ -109,6 +109,7 @@ describe("ReplacementlistingsService", () => {
     const reads = {
       profile: { findUnique: async () => profile },
       application: { count: async () => 2 },
+      placement: { count: async () => 0 },
       replacementListing: {
         findUnique: async () => row,
         findUniqueOrThrow: async () => ({
@@ -274,24 +275,43 @@ describe("ReplacementlistingsService", () => {
     // `close` used to read the listing on the service's own client and then
     // write, outside any transaction: a candidate who applied between the two
     // landed on a posting that had just left circulation.
+    let status: string = openListing.status;
+    let closedAt: Date | null = null;
     const tx = {
       replacementListing: {
         findUnique: async () => ({
           ...openListing,
+          status,
+          closedAt,
           _count: { applications: 1 },
         }),
-        update: async ({ data }: { data: { status: string } }) => ({
+        findUniqueOrThrow: async () => ({
           ...openListing,
-          status: data.status,
+          status,
+          closedAt,
           _count: { applications: 0 },
         }),
+        update: async (args: {
+          data: { status?: string; closedAt?: Date };
+        }) => {
+          status = args.data.status ?? status;
+          closedAt = args.data.closedAt ?? closedAt;
+          return {
+            ...openListing,
+            status,
+            closedAt,
+            _count: { applications: 0 },
+          };
+        },
       },
       profile: { findUnique: async () => profile },
       application: {
         findMany: async () => [],
+        count: async () => 0,
         updateMany: async () => ({ count: 1 }),
       },
       applicationEvent: { createMany: async () => ({ count: 0 }) },
+      placement: { count: async () => 0 },
     };
     const reads = {
       replacementListing: {
