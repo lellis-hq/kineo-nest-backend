@@ -1359,11 +1359,7 @@ describe("the candidate's own list", () => {
         updatedAt: new Date(),
       },
     });
-    const candidate = await signIn(
-      fx.baseUrl,
-      world.candidateAEmail,
-      PASSWORD,
-    );
+    const candidate = await signIn(fx.baseUrl, world.candidateAEmail, PASSWORD);
 
     const list = await request(fx.baseUrl)
       .get("/applications/mine?limit=20")
@@ -1397,11 +1393,7 @@ describe("the candidate's own list", () => {
       .set("Cookie", world.ownerCookies)
       .expect(200);
 
-    const candidate = await signIn(
-      fx.baseUrl,
-      world.candidateAEmail,
-      PASSWORD,
-    );
+    const candidate = await signIn(fx.baseUrl, world.candidateAEmail, PASSWORD);
     const list = await request(fx.baseUrl)
       .get("/applications/mine?limit=20")
       .set("Cookie", candidate)
@@ -1410,5 +1402,47 @@ describe("the candidate's own list", () => {
       (entry: { id: string }) => entry.id === application.id,
     );
     expect(row.availableActions).toEqual([]);
+  });
+});
+
+describe("idempotent decisions, key reuse", () => {
+  it("refuses the same key on another request and leaves it untouched", async () => {
+    const world = await seedWorld();
+    const first = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const second = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateBProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const key = crypto.randomUUID();
+
+    await request(fx.baseUrl)
+      .patch(`/applications/${first.id}/shortlist`)
+      .set("Cookie", world.ownerCookies)
+      .set("Idempotency-Key", key)
+      .expect(200);
+
+    const reused = await request(fx.baseUrl)
+      .patch(`/applications/${second.id}/shortlist`)
+      .set("Cookie", world.ownerCookies)
+      .set("Idempotency-Key", key);
+    expect(reused.status).toBe(422);
+
+    const untouched = await fx.prisma.application.findUniqueOrThrow({
+      where: { id: second.id },
+    });
+    expect(untouched.status).toBe("PENDING");
   });
 });
