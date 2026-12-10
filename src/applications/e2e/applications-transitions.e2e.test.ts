@@ -1446,3 +1446,96 @@ describe("idempotent decisions, key reuse", () => {
     expect(untouched.status).toBe("PENDING");
   });
 });
+
+describe("idempotent decisions, unreadable receipt", () => {
+  it("fails closed instead of re-running the decision", async () => {
+    if (!process.env.IDEMPOTENCY_KEYS) {
+      return;
+    }
+
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const key = crypto.randomUUID();
+    const call = () =>
+      request(fx.baseUrl)
+        .patch(`/applications/${application.id}/shortlist`)
+        .set("Cookie", world.ownerCookies)
+        .set("Idempotency-Key", key);
+
+    await call().expect(200);
+
+    const record = await fx.prisma.idempotencyKey.findFirstOrThrow({
+      where: { key: { endsWith: key } },
+    });
+    await fx.prisma.idempotencyKey.update({
+      where: { keyHash: record.keyHash },
+      data: { response: { sealed: "v1.bad.bad.bad.bad" } },
+    });
+
+    const replayed = await call();
+    expect(replayed.status).toBe(500);
+
+    const events = await eventsOf(application.id);
+    expect(events).toHaveLength(1);
+  });
+});
+
+describe("idempotent decisions, in flight", () => {
+  it("answers 409 while the same key still runs", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const key = crypto.randomUUID();
+    const call = () =>
+      request(fx.baseUrl)
+        .patch(`/applications/${application.id}/shortlist`)
+        .set("Cookie", world.ownerCookies)
+        .set("Idempotency-Key", key);
+
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const blocker = fx.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "application" WHERE id = ${application.id} FOR UPDATE`;
+      await held;
+    });
+
+    // `.then` starts the request: the handler then waits on the row lock.
+    const first = call().then((response) => response);
+
+    let locked = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      locked =
+        (await fx.prisma.idempotencyKey.count({
+          where: { key: { endsWith: key } },
+        })) > 0;
+      if (locked) break;
+      await Bun.sleep(20);
+    }
+    expect(locked).toBe(true);
+
+    const second = await call();
+    expect(second.status).toBe(409);
+    expect(second.headers["retry-after"]).toBeDefined();
+
+    release();
+    await blocker;
+    expect((await first).status).toBe(200);
+  });
+});
