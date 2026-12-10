@@ -7,3 +7,6 @@ migration.md
 
 # Local file storage (uploads) is data, not source.
 storage/
+
+# Coverage reports
+.coverage/
