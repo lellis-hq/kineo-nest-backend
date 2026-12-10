@@ -13,7 +13,7 @@ The endpoint does the following, in order.
 1. **Consume the token.** The single-use `delete-account-*` token is checked and expired tokens are refused.
 2. **Park third-party applications.** Applications other candidates wrote on this account's listings move to a ghost listing owned by the system scaffold. They are not the account holder's data to erase, so both their authors and the practices that received them keep a real row. An `ACCEPTED` application on a `FILLED` listing is never moved: the candidate is waiting on that listing and it carries no undecided answer.
 3. **Anonymize.** The address becomes `erased-<fingerprint>@deleted.invalid`; the name and image go; the profile loses its RPPS number, city, and coordinates; the account's own applications are settled so their listings recalculate.
-   - A listing still circulating loses its title, description, and dates and stops being shown (`CLOSED_NO_CANDIDATE`).
+   - A listing still circulating loses its title, description, and dates and stops being shown (`CLOSED`).
    - A listing already past its end (`CLOSED`, `CANCELLED`, or a protected placement) is scrubbed of the owner's words only: the status it was closed with is part of the trail.
    - Candidacies parked on a ghost that nobody can decide any more (`PENDING`, `SHORTLISTED`) are settled `REJECTED` with `decisionSource = SYSTEM`. The account that would have answered is gone, and an open row would queue the candidate's own application quota for nothing.
 4. **Drop sessions and credentials.** The erasure takes effect immediately.

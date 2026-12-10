@@ -20,7 +20,7 @@ Every list endpoint orders by `createdAt` and then `id`. `createdAt` is not uniq
 
 ## The browse feed
 
-The browse feed answers the *applicable* set: `OPEN` and `IN_DISCUSSION`, which are the statuses `applications.create` accepts. The same set drives the facets, the map, and the direct link. A `FULL` posting is out by construction. `RECRUITING_LISTING_STATUSES` is the wider console set; the gap between the two is a product decision, not a bug.
+The browse feed answers the *applicable* set: `OPEN`, the only status `applications.create` accepts. The same set drives the facets, the map, and the direct link. Capacity (`FULL` in the old vocabulary) is an attribute, not a status. `RECRUITING_LISTING_STATUSES` (`DRAFT`, `OPEN`, `FILLED`) is the wider set the deletion guards and quotas use.
 
 ## Read-route authentication
 

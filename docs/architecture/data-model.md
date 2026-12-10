@@ -67,9 +67,12 @@ Public coordinates are rounded to two decimals (about one kilometre); the exact 
 | `title`, `description` | Text |
 | `startDate`, `endDate` | Datetime |
 | `specialty` | Enum |
-| `status` | `DRAFT`, `OPEN`, `IN_DISCUSSION`, `FULL`, `FILLED`, `CLOSED`, `CANCELLED` |
+| `status` | `DRAFT`, `OPEN`, `FILLED`, `CLOSED`, `CANCELLED` (a projection, recomputed from facts) |
 | `urgent` | Boolean |
 | `maxApplications` | Optional cap on active applications |
+| `closedAt`, `cancelledAt` | Facts that end a listing; `status` is derived from them |
+
+Capacity is an attribute, not a status: `OPEN` covers every circulating posting, full or not. `FILLED` means an active `Placement`; `CLOSED` and `CANCELLED` are terminal facts.
 
 ### Application
 
@@ -78,10 +81,18 @@ Public coordinates are rounded to two decimals (about one kilometre); the exact 
 | `id` | Primary key |
 | `listingId` | Foreign key to `ReplacementListing` |
 | `applicantId` | Foreign key to `Profile` |
-| `status` | `PENDING`, `SHORTLISTED`, `ACCEPTED`, `REJECTED`, `WITHDRAWN` |
+| `status` | `PENDING`, `SHORTLISTED`, `ACCEPTED`, `REJECTED`, `WITHDRAWN` (a projection of the event stream) |
 | `message` | Applicant's message |
 | `rejectionReason`, `withdrawnReason` | Explicit reasons shown to the other side |
 | `viewedAt`, `respondedAt` | Transparent status timestamps |
+
+### ApplicationEvent
+
+Append-only registry of every status transition: `version` (contiguous per application), `command`, `fromStatus`/`toStatus`, `actor` (`PRACTICE`, `CANDIDATE`, `PLATFORM`, `SYSTEM`), `decisionSource`, `reason`, `payload`, unique `commandId`. It is the audit trail and what a reopening or a placement cancellation replays.
+
+### Placement
+
+The agreement created when a practice accepts a candidate: `applicationId` (unique), `listingId`, `status` (`ACTIVE`/`CANCELLED`), `acceptedAt`, `cancelledAt`, `cancelReason`. Cancelling it restores the siblings the acceptance had rejected.
 
 ### StoredFile
 

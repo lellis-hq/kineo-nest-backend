@@ -51,6 +51,7 @@ The API listens on `PORT`, 3000 by default. Swagger is at `/api` in development 
 | `bun run db:migrate` | Creates and applies a migration from a change to `schema.prisma` |
 | `bun run db:seed` | Wipes and repopulates; development and test only |
 | `bun run db:check` | Replays the migration history and diffs it against the schema |
+| `bun run db:rebuild-projections` | Replays the application event registry over its projection; dry by default, `-- --apply` writes |
 | `bun run profile` | Measures the two deliberately unindexed listing reads against a self-built corpus |
 
 Individual e2e suites have their own `test:e2e:*` scripts. See [Testing and CI](../operations/testing.md).

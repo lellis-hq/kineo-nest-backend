@@ -11,68 +11,14 @@ import {
 const EVERY_STATUS = Object.values(ListingStatus);
 
 describe("deriveListingStatus", () => {
-  it("is OPEN with no active application", () => {
-    for (const current of [
-      ListingStatus.OPEN,
-      ListingStatus.IN_DISCUSSION,
-      ListingStatus.FULL,
-    ]) {
+  it("is OPEN while in circulation, whatever the application count", () => {
+    for (const activeApplications of [0, 1, 99]) {
       expect(
         deriveListingStatus({
-          current,
-          activeApplications: 0,
-          maxApplications: null,
+          current: ListingStatus.OPEN,
+          activeApplications,
         }),
       ).toBe(ListingStatus.OPEN);
-    }
-  });
-
-  it("is IN_DISCUSSION below the cap", () => {
-    expect(
-      deriveListingStatus({
-        current: ListingStatus.OPEN,
-        activeApplications: 1,
-        maxApplications: 3,
-      }),
-    ).toBe(ListingStatus.IN_DISCUSSION);
-  });
-
-  it("is FULL at the cap", () => {
-    expect(
-      deriveListingStatus({
-        current: ListingStatus.IN_DISCUSSION,
-        activeApplications: 3,
-        maxApplications: 3,
-      }),
-    ).toBe(ListingStatus.FULL);
-  });
-
-  it("treats a null cap as unlimited", () => {
-    expect(
-      deriveListingStatus({
-        current: ListingStatus.OPEN,
-        activeApplications: 99,
-        maxApplications: null,
-      }),
-    ).toBe(ListingStatus.IN_DISCUSSION);
-  });
-
-  it("never resurrects a terminal listing", () => {
-    for (const current of TERMINAL_LISTING_STATUSES) {
-      expect(
-        deriveListingStatus({
-          current,
-          activeApplications: 0,
-          maxApplications: null,
-        }),
-      ).toBe(current);
-      expect(
-        deriveListingStatus({
-          current,
-          activeApplications: 5,
-          maxApplications: 1,
-        }),
-      ).toBe(current);
     }
   });
 
@@ -81,43 +27,73 @@ describe("deriveListingStatus", () => {
       deriveListingStatus({
         current: ListingStatus.DRAFT,
         activeApplications: 0,
-        maxApplications: null,
       }),
     ).toBe(ListingStatus.DRAFT);
+  });
+
+  it("lets a placement win over the application count", () => {
+    expect(
+      deriveListingStatus({
+        current: ListingStatus.OPEN,
+        activeApplications: 0,
+        hasActivePlacement: true,
+      }),
+    ).toBe(ListingStatus.FILLED);
+  });
+
+  it("keeps a closure while its fact is set", () => {
+    expect(
+      deriveListingStatus({
+        current: ListingStatus.OPEN,
+        activeApplications: 0,
+        closedAt: new Date(),
+      }),
+    ).toBe(ListingStatus.CLOSED);
+    expect(
+      deriveListingStatus({
+        current: ListingStatus.FILLED,
+        activeApplications: 0,
+        cancelledAt: new Date(),
+      }),
+    ).toBe(ListingStatus.CANCELLED);
+  });
+
+  it("falls back to OPEN once a placement is gone", () => {
+    expect(
+      deriveListingStatus({
+        current: ListingStatus.FILLED,
+        activeApplications: 1,
+      }),
+    ).toBe(ListingStatus.OPEN);
   });
 });
 
 describe("listing status guards", () => {
-  it("names FILLED as terminal, because it carries the accepted placement", () => {
-    expect(isTerminalListingStatus(ListingStatus.FILLED)).toBe(true);
+  it("keeps a placement-bearing listing among the recruiting ones", () => {
+    expect(isTerminalListingStatus(ListingStatus.FILLED)).toBe(false);
     expect(isRecruitingListingStatus(ListingStatus.FILLED)).toBe(true);
   });
 
-  it("keeps the two lists disjoint on the out-of-circulation statuses", () => {
-    for (const status of [
-      ListingStatus.CLOSED,
-      ListingStatus.CLOSED_NO_CANDIDATE,
-      ListingStatus.CANCELLED,
-    ]) {
-      expect(isRecruitingListingStatus(status)).toBe(false);
-    }
-  });
-
-  it("only admits OPEN and IN_DISCUSSION to a new application", () => {
+  it("only admits OPEN to a new application", () => {
     for (const status of EVERY_STATUS) {
       expect(APPLICABLE_LISTING_STATUSES.includes(status)).toBe(
-        status === ListingStatus.OPEN || status === ListingStatus.IN_DISCUSSION,
+        status === ListingStatus.OPEN,
       );
     }
   });
 
-  it("gives every status a home: recruiting, terminal or draft", () => {
+  it("gives every status a home: recruiting or terminal", () => {
     for (const status of EVERY_STATUS) {
       expect(
-        isRecruitingListingStatus(status) ||
-          isTerminalListingStatus(status) ||
-          status === ListingStatus.DRAFT,
+        isRecruitingListingStatus(status) || isTerminalListingStatus(status),
+        status,
       ).toBe(true);
     }
+  });
+
+  it("names the two statuses a listing ends in", () => {
+    expect([...TERMINAL_LISTING_STATUSES].sort()).toEqual(
+      [ListingStatus.CLOSED, ListingStatus.CANCELLED].sort(),
+    );
   });
 });

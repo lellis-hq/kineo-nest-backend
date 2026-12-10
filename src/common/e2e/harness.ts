@@ -245,6 +245,7 @@ export async function shutdownApp(): Promise<void> {
 
 /** Truncates the data a suite writes, leaving the scaffold in place. */
 export async function resetData(prisma: PrismaClient): Promise<void> {
+  await prisma.idempotencyKey.deleteMany({});
   await prisma.application.deleteMany({});
   await prisma.replacementListing.deleteMany({});
   await prisma.practice.deleteMany({

@@ -68,7 +68,7 @@ flowchart LR
 | Profile | doctor profiles, visibility, RPPS format, public directory |
 | Practices | practice CRUD and geo search |
 | Replacement listings | listing CRUD, publishing, lifecycle, facets, places, pagination |
-| Applications | applying, shortlisting, accept and reject cascade, withdrawal, view tracking, CV snapshots |
+| Applications | applying, shortlisting, accepting, rejecting, withdrawing, reopening, placement cancellation, an append-only status registry, view tracking, CV snapshots |
 | Files | uploads, validation by magic number, authenticated streaming |
 | Account deletion | anonymization endpoint and the keyed audit trail |
 | Data lifecycle | hourly purge sweep under an advisory lock |

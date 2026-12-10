@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { recordApplicationEvents } from "../applications/application-events";
 import { PLATFORM_REJECTION_REASONS } from "../applications/rejection-reasons";
 import {
   assertNoThirdPartyApplications,
@@ -61,6 +62,10 @@ async function rejectActiveApplicationsOnListing(
   reason: string,
   at: Date,
 ): Promise<void> {
+  const active = await client.application.findMany({
+    where: { listingId, status: { in: ACTIVE_APPLICATION_STATUSES } },
+    select: { id: true, status: true },
+  });
   await client.application.updateMany({
     where: { listingId, status: { in: ACTIVE_APPLICATION_STATUSES } },
     data: {
@@ -70,6 +75,19 @@ async function rejectActiveApplicationsOnListing(
       respondedAt: at,
     },
   });
+  await recordApplicationEvents(
+    client,
+    active.map((application) => ({
+      applicationId: application.id,
+      fromStatus: application.status,
+      toStatus: "REJECTED" as const,
+      actor: "PLATFORM" as const,
+      decisionSource: "PRACTICE_REJECTED" as const,
+      command: "LISTING_ENDED" as const,
+      reason,
+      createdAt: at,
+    })),
+  );
 }
 
 // A listing in one of these still counts against the owner's quota: a draft
@@ -576,7 +594,7 @@ export class ReplacementlistingsService {
     }
 
     return {
-      status: filters.status,
+      status: filters.status?.length ? { in: filters.status } : undefined,
       specialty: filters.specialty,
       urgent: filters.urgent,
       ...(practiceIds ? { practiceId: { in: practiceIds } } : {}),
@@ -1124,7 +1142,10 @@ export class ReplacementlistingsService {
       async (tx) => {
         const listing = await this.assertOwnershipWith(tx, id, userId);
 
-        if (isTerminalListingStatus(listing.status)) {
+        if (
+          isTerminalListingStatus(listing.status) ||
+          listing.status === "FILLED"
+        ) {
           throw refusal(
             REFUSAL_CODES.listingNotModifiable,
             "This listing can no longer be modified",
@@ -1226,8 +1247,7 @@ export class ReplacementlistingsService {
         // same event.
         if (
           MANUAL_LISTING_STATUSES.includes(listing.status) ||
-          (isTerminalListingStatus(listing.status) &&
-            listing.status !== "FILLED")
+          isTerminalListingStatus(listing.status)
         ) {
           throw refusal(
             REFUSAL_CODES.listingNotCloseable,
@@ -1239,13 +1259,10 @@ export class ReplacementlistingsService {
         // closed with nobody retained, candidates or not. Both leave circulation,
         // and a candidate who was shortlisted has to be able to tell the two
         // apart — which the reason below also does.
-        const closed = await tx.replacementListing.update({
+        const now = new Date();
+        await tx.replacementListing.update({
           where: { id },
-          data: {
-            status:
-              listing.status === "FILLED" ? "CLOSED" : "CLOSED_NO_CANDIDATE",
-          },
-          include: APPLICATIONS_COUNT_INCLUDE,
+          data: { closedAt: now },
         });
 
         // Inside the transaction, like in `cancel`: a candidate who applies
@@ -1255,10 +1272,15 @@ export class ReplacementlistingsService {
           tx,
           id,
           PLATFORM_REJECTION_REASONS.listingWithdrawn,
-          new Date(),
+          now,
         );
 
-        return closed;
+        await recalcListingStatus(tx, id);
+
+        return tx.replacementListing.findUniqueOrThrow({
+          where: { id },
+          include: APPLICATIONS_COUNT_INCLUDE,
+        });
       },
     );
 
@@ -1278,7 +1300,10 @@ export class ReplacementlistingsService {
         // placement that was agreed with a candidate; cancelling it would leave
         // that candidate holding a replacement on a posting that no longer
         // exists, which is why it has to be closed instead.
-        if (isTerminalListingStatus(listing.status)) {
+        if (
+          isTerminalListingStatus(listing.status) ||
+          listing.status === "FILLED"
+        ) {
           throw refusal(
             REFUSAL_CODES.listingAlreadyClosed,
             listing.status === "FILLED"
@@ -1296,9 +1321,15 @@ export class ReplacementlistingsService {
           now,
         );
 
-        return tx.replacementListing.update({
+        await tx.replacementListing.update({
           where: { id },
-          data: { status: "CANCELLED" },
+          data: { cancelledAt: now },
+        });
+
+        await recalcListingStatus(tx, id);
+
+        return tx.replacementListing.findUniqueOrThrow({
+          where: { id },
           include: APPLICATIONS_COUNT_INCLUDE,
         });
       },

@@ -132,6 +132,12 @@ export class AccountDeletionService {
           userIdHash,
         });
 
+        // Stored idempotency answers can hold the erased person's name or
+        // message, and their keys are scoped to the erased user.
+        await tx.idempotencyKey.deleteMany({
+          where: { key: { startsWith: `${encodeURIComponent(userId)}:` } },
+        });
+
         return { ...erasure, anonymizedAt: new Date().toISOString() };
       },
     );

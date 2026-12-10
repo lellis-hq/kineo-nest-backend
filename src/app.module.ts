@@ -1,12 +1,7 @@
 import { Module, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
-import {
-  APP_FILTER,
-  APP_GUARD,
-  APP_INTERCEPTOR,
-  APP_PIPE,
-  Reflector,
-} from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_PIPE, Reflector } from "@nestjs/core";
+import { IdempotencyModule } from "@nestjs/idempotency";
 import { ScheduleModule } from "@nestjs/schedule";
 import { StorageModule } from "@nestjs/storage";
 import { ThrottlerModule } from "@nestjs/throttler";
@@ -17,6 +12,8 @@ import { AppController } from "./app.controller";
 import { ApplicationsModule } from "./applications/applications.module";
 import { HttpExceptionFilter } from "./common/filters/http-exception/http-exception.filter";
 import { TokenAwareThrottlerGuard } from "./common/guards/token-aware-throttler.guard";
+import { IdempotencyPruneService } from "./common/idempotency/idempotency-prune.service";
+import { PrismaIdempotencyStore } from "./common/idempotency/prisma-idempotency.store";
 import { throttlerModuleOptions } from "./common/throttle";
 import configuration, { envValidationSchema } from "./config/configuration";
 import { DataLifecycleModule } from "./data-lifecycle/data-lifecycle.module";
@@ -108,6 +105,18 @@ class AuthRateLimitShutdown implements OnApplicationShutdown {
     DataLifecycleModule,
     FilesModule,
     HealthModule,
+    IdempotencyModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const keys = config.get<string[]>("idempotency.keys", []);
+        return {
+          scope: (req: { session?: { user?: { id?: string } } | null }) =>
+            req.session?.user?.id ?? "anonymous",
+          ...(keys.length > 0 ? { encryption: { keys } } : {}),
+        };
+      },
+    }),
   ],
   controllers: [AppController],
   providers: [
@@ -121,8 +130,9 @@ class AuthRateLimitShutdown implements OnApplicationShutdown {
     TokenAwareThrottlerGuard,
     HttpExceptionFilter,
     AuthRateLimitShutdown,
+    PrismaIdempotencyStore,
+    IdempotencyPruneService,
     { provide: APP_PIPE, useExisting: ZodValidationPipe },
-    { provide: APP_INTERCEPTOR, useExisting: ZodSerializerInterceptor },
     { provide: APP_GUARD, useExisting: TokenAwareThrottlerGuard },
     { provide: APP_FILTER, useExisting: HttpExceptionFilter },
   ],

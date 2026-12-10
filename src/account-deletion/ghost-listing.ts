@@ -138,7 +138,8 @@ export async function detachThirdPartyApplications(
         startDate: new Date("1970-01-01T00:00:00.000Z"),
         endDate: new Date("1970-01-01T00:00:00.000Z"),
         specialty: "GENERALIST",
-        status: "CLOSED_NO_CANDIDATE",
+        status: "CLOSED",
+        closedAt: new Date("1970-01-01T00:00:00.000Z"),
         urgent: false,
       },
       // The ghost is a placeholder and its content is fixed, so a repeat run has

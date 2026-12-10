@@ -2,12 +2,14 @@ import { z } from "zod";
 import { PaginationMetaSchema } from "../../common/pagination";
 import { createZodDto } from "../../common/zod-dto";
 import {
+  ApplicationActor,
   ApplicationStatus,
   DecisionSource,
   ListingStatus,
   ProfileType,
   Specialty,
 } from "../../generated/prisma/enums";
+import { ALL_COMMANDS } from "../domain/application-decision";
 import { REJECTION_BUCKETS } from "../rejection-buckets";
 
 /**
@@ -86,11 +88,23 @@ export const ApplicationSchema = z.object({
   respondedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  availableActions: z.array(z.enum(ALL_COMMANDS)).optional(),
   listing: ApplicationListingSchema.optional(),
   applicant: ApplicationApplicantSchema.optional(),
 });
 
 export class Application extends createZodDto(ApplicationSchema) {}
+
+export const ApplicationEventSchema = z.object({
+  id: z.string(),
+  fromStatus: z.enum(ApplicationStatus).nullable(),
+  toStatus: z.enum(ApplicationStatus),
+  actor: z.enum(ApplicationActor),
+  reason: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+export class ApplicationEvent extends createZodDto(ApplicationEventSchema) {}
 
 /**
  * The listing as a list row embeds it: the card's fields, nothing more.

@@ -178,13 +178,7 @@ async function seedListingRow(
   ownerId: string,
   practiceId: string,
   overrides: Partial<{
-    status:
-      | "DRAFT"
-      | "OPEN"
-      | "IN_DISCUSSION"
-      | "FILLED"
-      | "CLOSED"
-      | "CANCELLED";
+    status: "DRAFT" | "OPEN" | "FILLED" | "CLOSED" | "CANCELLED";
     maxApplications: number;
   }> = {},
 ): Promise<ReplacementListing> {
@@ -304,13 +298,8 @@ describe("the owner-side lifecycle of a listing", () => {
   });
 
   it("keeps a listing on the feed after its first application", async () => {
-    // The contract this pins: `applications.create` accepts a listing in
-    // `IN_DISCUSSION`, so a posting that took a first candidate without
-    // filling every slot is still open to the next one — and the public reads
-    // used to contradict that. `OPEN` was the gate on the feed, the facets,
-    // the map and the anonymous link, so the first application made the
-    // posting vanish from every one of them while it went on accepting
-    // candidacies. The feed froze with statuses it could not be answered for.
+    // A posting that took a first candidate without filling every slot stays
+    // open to the next one, and the public reads agree.
     const owner = await seedOwner();
     const candidate = await seedCandidate("candidate");
     const listing = await seedListingRow(owner.profileId, owner.practiceId);
@@ -327,15 +316,13 @@ describe("the owner-side lifecycle of a listing", () => {
       where: { id: listing.id },
       select: { status: true },
     });
-    expect(after?.status).toBe("IN_DISCUSSION");
+    expect(after?.status).toBe("OPEN");
 
     const feed = await request(fx.baseUrl)
       .get("/replacement-listings")
       .set("Cookie", reader);
     expect(feed.status).toBe(200);
-    expect(feed.body.data).toMatchObject([
-      { id: listing.id, status: "IN_DISCUSSION" },
-    ]);
+    expect(feed.body.data).toMatchObject([{ id: listing.id, status: "OPEN" }]);
 
     const facets = await request(fx.baseUrl)
       .get("/replacement-listings/facets")
@@ -349,7 +336,7 @@ describe("the owner-side lifecycle of a listing", () => {
     expect(direct.status).toBe(200);
     expect(direct.body).toMatchObject({
       id: listing.id,
-      status: "IN_DISCUSSION",
+      status: "OPEN",
     });
   });
 
@@ -455,7 +442,7 @@ describe("the owner-side lifecycle of a listing", () => {
     expect(closed.status).toBe(200);
     expect(closed.body).toMatchObject({
       id: listing.id,
-      status: "CLOSED_NO_CANDIDATE",
+      status: "CLOSED",
     });
     expect(typeof closed.body.startDate).toBe("string");
 

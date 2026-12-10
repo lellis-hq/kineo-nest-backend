@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   ConflictException,
   ForbiddenException,
@@ -10,18 +11,32 @@ import {
   ACTIVE_APPLICATION_STATUSES,
   APPLICABLE_LISTING_STATUSES,
   deriveListingStatus,
-  isTerminalListingStatus,
   recalcListingStatus,
 } from "../common/listing-status";
 import { paginate, paginationMeta } from "../common/pagination";
-import { isRecordNotFound } from "../common/prisma-errors";
+import { isRecordNotFound, isUniqueConstraint } from "../common/prisma-errors";
 import { getOwnedProfile, getOwnedProfileId } from "../common/profile-lookup";
 import { REFUSAL_CODES, refusal } from "../common/refusal";
 import { runSerializableTransaction } from "../common/serializable-transaction";
 import { Prisma } from "../generated/prisma/client";
-import type { ApplicationStatus } from "../generated/prisma/enums";
+import type {
+  ApplicationActor,
+  ApplicationStatus,
+} from "../generated/prisma/enums";
 import { PrismaService } from "../prisma.service";
 import { toApplicationDto } from "./application.mapper";
+import { recordApplicationEvent } from "./application-events";
+import {
+  type ApplicationView,
+  availableActions,
+  type Command,
+  type DecisionContext,
+  type DecisionRefusal,
+  decide,
+  type PlannedEvent,
+  type RejectedSiblingView,
+} from "./domain/application-decision";
+import { CancelPlacementDto } from "./dto/cancel-placement.dto";
 import { CreateApplicationDto } from "./dto/create-application.dto";
 import type { FindApplicationsDto } from "./dto/find-applications.dto";
 import { RejectApplicationDto } from "./dto/reject-application.dto";
@@ -33,7 +48,6 @@ import {
   rejectionBucketWhere,
   zeroBucketCounts,
 } from "./rejection-buckets";
-import { PLATFORM_REJECTION_REASONS } from "./rejection-reasons";
 
 // The mapper publishes name and image and nothing else, so a paginated list
 // does not need the email, the verification flag and the timestamps that
@@ -176,6 +190,14 @@ export class ApplicationsService {
             },
           });
 
+          await recordApplicationEvent(tx, {
+            applicationId: created.id,
+            command: "SUBMIT",
+            fromStatus: null,
+            toStatus: "PENDING",
+            actor: "CANDIDATE",
+          });
+
           await tx.replacementListing.update({
             where: { id: listing.id },
             data: {
@@ -184,7 +206,6 @@ export class ApplicationsService {
               status: deriveListingStatus({
                 current: listing.status,
                 activeApplications: activeListingCount + 1,
-                maxApplications: listing.maxApplications,
               }),
             },
           });
@@ -231,7 +252,7 @@ export class ApplicationsService {
     const { page, limit, skip } = paginate(filters);
     const where = { listingId, status: filters.status };
 
-    const [data, total, counts] = await Promise.all([
+    const [data, total, counts, activePlacements] = await Promise.all([
       this.prisma.application.findMany({
         where,
         skip,
@@ -242,14 +263,49 @@ export class ApplicationsService {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         include: {
           applicant: { include: { user: { select: USER_CARD_SELECT } } },
+          placement: { select: { id: true, status: true } },
         },
       }),
       this.prisma.application.count({ where }),
       this.countApplicationsByStatus({ listingId }),
+      this.prisma.placement.count({
+        where: { listingId, status: "ACTIVE" },
+      }),
     ]);
 
+    const guardContext: DecisionContext = {
+      listing: {
+        id: listing.id,
+        status: listing.status,
+        closedAt: listing.closedAt,
+        cancelledAt: listing.cancelledAt,
+        activeApplications: (counts.PENDING ?? 0) + (counts.SHORTLISTED ?? 0),
+        maxApplications: listing.maxApplications,
+        activePlacement: activePlacements > 0,
+      },
+      siblings: [],
+      rejectedByPlacement: [],
+    };
+
     return {
-      data: data.map(toApplicationDto),
+      data: data.map((row) => ({
+        ...toApplicationDto(row),
+        availableActions: availableActions(
+          {
+            id: row.id,
+            listingId: row.listingId,
+            status: row.status,
+            placement: row.placement
+              ? {
+                  id: row.placement.id,
+                  active: row.placement.status === "ACTIVE",
+                }
+              : null,
+          },
+          "PRACTICE",
+          guardContext,
+        ),
+      })),
       meta: {
         ...paginationMeta(total, page, limit),
         counts,
@@ -292,7 +348,10 @@ export class ApplicationsService {
           // return two rows in either order between two pages: offset pagination then
           // repeats one and skips the other. The id breaks the tie.
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          include: { listing: { include: { practice: true } } },
+          include: {
+            listing: { include: { practice: true } },
+            placement: true,
+          },
         }),
         this.prisma.application.count({ where }),
         this.countApplicationsByStatus(unfiltered),
@@ -321,8 +380,84 @@ export class ApplicationsService {
         }),
       ]);
 
+    const listingIds = [...new Set(data.map((row) => row.listingId))];
+    const applicationIds = data.map((row) => row.id);
+    const [activeApplicationCounts, activePlacementCounts, withdrawals] =
+      await Promise.all([
+        this.prisma.application.groupBy({
+          by: ["listingId"],
+          where: {
+            listingId: { in: listingIds },
+            status: { in: ACTIVE_APPLICATION_STATUSES },
+          },
+          _count: { _all: true },
+        }),
+        this.prisma.placement.groupBy({
+          by: ["listingId"],
+          where: { listingId: { in: listingIds }, status: "ACTIVE" },
+          _count: { _all: true },
+        }),
+        this.prisma.applicationEvent.findMany({
+          where: {
+            applicationId: { in: applicationIds },
+            command: "WITHDRAW",
+          },
+          orderBy: { version: "desc" },
+          select: { applicationId: true, payload: true },
+        }),
+      ]);
+    const activeByListing = new Map(
+      activeApplicationCounts.map((entry) => [
+        entry.listingId,
+        entry._count._all,
+      ]),
+    );
+    const placementsByListing = new Map(
+      activePlacementCounts.map((entry) => [
+        entry.listingId,
+        entry._count._all,
+      ]),
+    );
+    const withdrawnFrom = new Map<string, ApplicationStatus>();
+    for (const event of withdrawals) {
+      if (withdrawnFrom.has(event.applicationId)) continue;
+      const previous = previousStatusOf(event.payload);
+      if (previous) withdrawnFrom.set(event.applicationId, previous);
+    }
+
     return {
-      data: data.map(toApplicationDto),
+      data: data.map((row) => ({
+        ...toApplicationDto(row),
+        availableActions: availableActions(
+          {
+            id: row.id,
+            listingId: row.listingId,
+            status: row.status,
+            placement: row.placement
+              ? {
+                  id: row.placement.id,
+                  active: row.placement.status === "ACTIVE",
+                }
+              : null,
+            withdrawnFrom: withdrawnFrom.get(row.id) ?? null,
+          },
+          "CANDIDATE",
+          {
+            listing: {
+              id: row.listing.id,
+              status: row.listing.status,
+              closedAt: row.listing.closedAt,
+              cancelledAt: row.listing.cancelledAt,
+              activeApplications: activeByListing.get(row.listingId) ?? 0,
+              maxApplications: row.listing.maxApplications,
+              activePlacement:
+                (placementsByListing.get(row.listingId) ?? 0) > 0,
+            },
+            siblings: [],
+            rejectedByPlacement: [],
+          },
+        ),
+      })),
       meta: {
         ...paginationMeta(total, page, limit),
         counts,
@@ -339,6 +474,7 @@ export class ApplicationsService {
       include: {
         listing: { include: { practice: true } },
         applicant: { include: { user: true } },
+        placement: true,
       },
     });
 
@@ -365,9 +501,77 @@ export class ApplicationsService {
   }
 
   async findOne(id: string, userId: string) {
-    const { application } = await this.assertAccess(id, userId);
+    const { application, isOwner } = await this.assertAccess(id, userId);
+    const actor: ApplicationActor = isOwner ? "PRACTICE" : "CANDIDATE";
+    const withdrawal =
+      actor === "CANDIDATE"
+        ? await this.prisma.applicationEvent.findFirst({
+            where: { applicationId: id, command: "WITHDRAW" },
+            orderBy: { version: "desc" },
+            select: { payload: true },
+          })
+        : null;
+    const [activeApplications, activePlacements] = await Promise.all([
+      this.prisma.application.count({
+        where: {
+          listingId: application.listingId,
+          status: { in: ACTIVE_APPLICATION_STATUSES },
+        },
+      }),
+      this.prisma.placement.count({
+        where: { listingId: application.listingId, status: "ACTIVE" },
+      }),
+    ]);
 
-    return toApplicationDto(application);
+    return {
+      ...toApplicationDto(application),
+      availableActions: availableActions(
+        {
+          id: application.id,
+          listingId: application.listingId,
+          status: application.status,
+          placement: application.placement
+            ? {
+                id: application.placement.id,
+                active: application.placement.status === "ACTIVE",
+              }
+            : null,
+          withdrawnFrom: previousStatusOf(withdrawal?.payload),
+        },
+        actor,
+        {
+          listing: {
+            id: application.listing.id,
+            status: application.listing.status,
+            closedAt: application.listing.closedAt,
+            cancelledAt: application.listing.cancelledAt,
+            activeApplications,
+            maxApplications: application.listing.maxApplications,
+            activePlacement: activePlacements > 0,
+          },
+          siblings: [],
+          rejectedByPlacement: [],
+        },
+      ),
+    };
+  }
+
+  async findEvents(id: string, userId: string) {
+    await this.assertAccess(id, userId);
+
+    const events = await this.prisma.applicationEvent.findMany({
+      where: { applicationId: id },
+      orderBy: { createdAt: "asc" },
+    });
+
+    return events.map((event) => ({
+      id: event.id,
+      fromStatus: event.fromStatus,
+      toStatus: event.toStatus,
+      actor: event.actor,
+      reason: event.reason,
+      createdAt: event.createdAt.toISOString(),
+    }));
   }
 
   async markAsViewed(id: string, userId: string) {
@@ -446,34 +650,15 @@ export class ApplicationsService {
    * reports as filled.
    */
   async shortlist(id: string, userId: string) {
-    const { application, isOwner } = await this.assertAccess(id, userId);
-
-    if (!isOwner) {
-      throw new ForbiddenException();
-    }
-
-    if (application.status !== "PENDING") {
-      throw refusal(
-        REFUSAL_CODES.applicationNotShortlistable,
-        "Only pending applications can be shortlisted",
-      );
-    }
-
-    try {
-      const updated = await this.prisma.application.update({
-        where: { id, status: "PENDING" },
-        data: { status: "SHORTLISTED", respondedAt: new Date() },
-      });
-      return toApplicationDto(updated);
-    } catch (error) {
-      if (isRecordNotFound(error)) {
-        throw refusal(
-          REFUSAL_CODES.applicationNotShortlistable,
-          "Only pending applications can be shortlisted",
-        );
-      }
-      throw error;
-    }
+    return toApplicationDto(
+      await this.runCommand(
+        id,
+        userId,
+        "isOwner",
+        { type: "SHORTLIST" },
+        "PRACTICE",
+      ),
+    );
   }
 
   /**
@@ -526,141 +711,374 @@ export class ApplicationsService {
   }
 
   async accept(id: string, userId: string) {
-    const accepted = await runSerializableTransaction(
-      this.prisma,
-      async (tx) => {
-        const { application, listing } = await this.loadForDecision(
-          tx,
-          id,
-          userId,
-          "isOwner",
-        );
-
-        if (!listing) {
-          // Unreachable, and the compiler cannot see why: ownership was
-          // required above, and that is `listing?.createdById` compared to the
-          // caller, so a listing that does not exist cannot have produced it.
-          throw new NotFoundException(`Application ${id} not found`);
-        }
-
-        if (!ACTIVE_APPLICATION_STATUSES.includes(application.status)) {
-          throw refusal(
-            REFUSAL_CODES.applicationNotAcceptable,
-            "Only pending or shortlisted applications can be accepted",
-          );
-        }
-        if (isTerminalListingStatus(listing.status)) {
-          throw refusal(
-            REFUSAL_CODES.applicationListingNotAccepting,
-            "This listing can no longer accept an application",
-          );
-        }
-
-        const now = new Date();
-        const updated = await tx.application.update({
-          where: { id },
-          data: {
-            status: "ACCEPTED",
-            decisionSource: "PRACTICE_ACCEPTED",
-            respondedAt: now,
-          },
-        });
-        await tx.application.updateMany({
-          where: {
-            listingId: application.listingId,
-            id: { not: id },
-            status: { in: ACTIVE_APPLICATION_STATUSES },
-          },
-          data: {
-            status: "REJECTED",
-            decisionSource: "PRACTICE_REJECTED",
-            rejectionReason:
-              PLATFORM_REJECTION_REASONS.anotherCandidateRetained,
-            respondedAt: now,
-          },
-        });
-        await tx.replacementListing.update({
-          where: { id: listing.id },
-          data: { status: "FILLED" },
-        });
-
-        return updated;
-      },
+    return toApplicationDto(
+      await this.runCommand(
+        id,
+        userId,
+        "isOwner",
+        { type: "ACCEPT" },
+        "PRACTICE",
+      ),
     );
-
-    return toApplicationDto(accepted);
   }
 
   async reject(id: string, userId: string, dto: RejectApplicationDto) {
-    const rejected = await runSerializableTransaction(
-      this.prisma,
-      async (tx) => {
-        const { application } = await this.loadForDecision(
-          tx,
-          id,
-          userId,
-          "isOwner",
-        );
-
-        if (!ACTIVE_APPLICATION_STATUSES.includes(application.status)) {
-          throw refusal(
-            REFUSAL_CODES.applicationNotRejectable,
-            "Only pending or shortlisted applications can be rejected",
-          );
-        }
-
-        const updated = await tx.application.update({
-          where: { id },
-          data: {
-            status: "REJECTED",
-            decisionSource: "PRACTICE_REJECTED",
-            rejectionReason: dto.rejectionReason,
-            respondedAt: new Date(),
-          },
-        });
-
-        await recalcListingStatus(tx, application.listingId);
-
-        return updated;
-      },
+    return toApplicationDto(
+      await this.runCommand(
+        id,
+        userId,
+        "isOwner",
+        { type: "REJECT", reason: dto.rejectionReason },
+        "PRACTICE",
+      ),
     );
+  }
 
-    return toApplicationDto(rejected);
+  async reopen(id: string, userId: string) {
+    return toApplicationDto(
+      await this.runCommand(
+        id,
+        userId,
+        "isOwner",
+        { type: "REOPEN" },
+        "PRACTICE",
+      ),
+    );
   }
 
   async withdraw(id: string, userId: string, dto: WithdrawApplicationDto) {
-    const withdrawn = await runSerializableTransaction(
-      this.prisma,
-      async (tx) => {
-        const { application } = await this.loadForDecision(
-          tx,
-          id,
-          userId,
-          "isApplicant",
-        );
+    return toApplicationDto(
+      await this.runCommand(
+        id,
+        userId,
+        "isApplicant",
+        { type: "WITHDRAW", reason: dto.withdrawnReason },
+        "CANDIDATE",
+      ),
+    );
+  }
 
-        if (!ACTIVE_APPLICATION_STATUSES.includes(application.status)) {
-          throw refusal(
-            REFUSAL_CODES.applicationNotWithdrawable,
-            "Only pending or shortlisted applications can be withdrawn",
-          );
-        }
+  async cancelWithdrawal(id: string, userId: string) {
+    return toApplicationDto(
+      await this.runCommand(
+        id,
+        userId,
+        "isApplicant",
+        { type: "CANCEL_WITHDRAWAL" },
+        "CANDIDATE",
+      ),
+    );
+  }
 
-        const updated = await tx.application.update({
-          where: { id },
+  async cancelPlacement(id: string, userId: string, dto: CancelPlacementDto) {
+    return toApplicationDto(
+      await this.runCommand(
+        id,
+        userId,
+        "isOwner",
+        { type: "CANCEL_PLACEMENT", reason: dto.reason },
+        "PRACTICE",
+      ),
+    );
+  }
+
+  private runCommand(
+    id: string,
+    userId: string,
+    required: "isOwner" | "isApplicant",
+    command: Command,
+    actor: ApplicationActor,
+  ) {
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      const { application } = await this.loadForDecision(
+        tx,
+        id,
+        userId,
+        required,
+      );
+      return this.executeCommand(tx, application, command, actor);
+    });
+  }
+
+  private async executeCommand(
+    tx: Prisma.TransactionClient,
+    application: {
+      id: string;
+      listingId: string;
+      status: ApplicationStatus;
+      applicantId: string;
+    },
+    command: Command,
+    actor: ApplicationActor,
+  ) {
+    const commandId = randomUUID();
+
+    const listing = await tx.replacementListing.findUnique({
+      where: { id: application.listingId },
+    });
+    if (!listing) {
+      throw new NotFoundException(`Application ${application.id} not found`);
+    }
+
+    const placement = await tx.placement.findUnique({
+      where: { applicationId: application.id },
+    });
+    const withdrawal = await tx.applicationEvent.findFirst({
+      where: { applicationId: application.id, command: "WITHDRAW" },
+      orderBy: { version: "desc" },
+      select: { payload: true },
+    });
+    const siblings = await tx.application.findMany({
+      where: {
+        listingId: application.listingId,
+        id: { not: application.id },
+        status: { in: ACTIVE_APPLICATION_STATUSES },
+      },
+      select: { id: true, status: true },
+    });
+    const activeApplications = await tx.application.count({
+      where: {
+        listingId: application.listingId,
+        status: { in: ACTIVE_APPLICATION_STATUSES },
+      },
+    });
+    const activePlacements = await tx.placement.count({
+      where: { listingId: application.listingId, status: "ACTIVE" },
+    });
+    const rejectedByPlacement = placement
+      ? await rejectedByPlacementEvents(tx, application.listingId, placement.id)
+      : [];
+
+    const context: DecisionContext = {
+      listing: {
+        id: listing.id,
+        status: listing.status,
+        closedAt: listing.closedAt,
+        cancelledAt: listing.cancelledAt,
+        activeApplications,
+        maxApplications: listing.maxApplications,
+        activePlacement: activePlacements > 0,
+      },
+      siblings,
+      rejectedByPlacement,
+      placementId: randomUUID(),
+    };
+    const view: ApplicationView = {
+      id: application.id,
+      listingId: application.listingId,
+      status: application.status,
+      placement: placement
+        ? { id: placement.id, active: placement.status === "ACTIVE" }
+        : null,
+      withdrawnFrom: previousStatusOf(withdrawal?.payload),
+    };
+
+    const outcome = decide(view, command, actor, context);
+    if (!outcome.ok) {
+      throw refusalFor(outcome.refusal);
+    }
+
+    const decision = outcome.decision;
+    const now = new Date();
+
+    if (decision.createPlacement) {
+      try {
+        await tx.placement.create({
           data: {
-            status: "WITHDRAWN",
-            decisionSource: "CANDIDATE_WITHDREW",
-            withdrawnReason: dto.withdrawnReason,
+            id: decision.createPlacement.id,
+            applicationId: decision.createPlacement.applicationId,
+            listingId: decision.createPlacement.listingId,
+            status: "ACTIVE",
+            acceptedAt: now,
           },
         });
+      } catch (error) {
+        if (isUniqueConstraint(error)) {
+          throw refusalFor("LISTING_NOT_ACCEPTING");
+        }
+        throw error;
+      }
+    }
+    if (decision.cancelPlacement) {
+      await tx.placement.update({
+        where: { id: decision.cancelPlacement.id },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: now,
+          cancelReason: decision.cancelPlacement.reason || null,
+        },
+      });
+    }
 
-        await recalcListingStatus(tx, application.listingId);
+    let settled: Awaited<ReturnType<typeof tx.application.update>> | null =
+      null;
 
-        return updated;
-      },
+    for (const [index, planned] of decision.events.entries()) {
+      try {
+        await recordApplicationEvent(tx, {
+          applicationId: planned.applicationId,
+          command: planned.command,
+          fromStatus: planned.fromStatus,
+          toStatus: planned.toStatus,
+          actor: planned.actor,
+          decisionSource: planned.decisionSource,
+          reason: planned.reason,
+          payload: planned.payload,
+          commandId:
+            index === 0
+              ? commandId
+              : `${commandId}:${planned.applicationId}:${planned.command}`,
+        });
+      } catch (error) {
+        if (isUniqueConstraint(error)) {
+          throw refusalFor(commandRefusal(command.type));
+        }
+        throw error;
+      }
+      try {
+        const row = await tx.application.update({
+          where: {
+            id: planned.applicationId,
+            ...(planned.fromStatus ? { status: planned.fromStatus } : {}),
+          },
+          data: projectionOf(planned, now),
+        });
+        if (planned.applicationId === application.id) {
+          settled = row;
+        }
+      } catch (error) {
+        if (isRecordNotFound(error)) {
+          throw refusalFor(commandRefusal(command.type));
+        }
+        throw error;
+      }
+    }
+
+    if (decision.recountListing) {
+      await recalcListingStatus(tx, application.listingId);
+    }
+
+    return (
+      settled ??
+      tx.application.findUniqueOrThrow({ where: { id: application.id } })
     );
-
-    return toApplicationDto(withdrawn);
   }
+}
+
+function previousStatusOf(
+  payload: Prisma.JsonValue | undefined,
+): ApplicationStatus | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return null;
+  }
+  const value = (payload as Record<string, unknown>).previousStatus;
+  return typeof value === "string" ? (value as ApplicationStatus) : null;
+}
+
+async function rejectedByPlacementEvents(
+  tx: Prisma.TransactionClient,
+  listingId: string,
+  placementId: string,
+): Promise<RejectedSiblingView[]> {
+  const events = await tx.applicationEvent.findMany({
+    where: {
+      command: "REJECTED_BY_PLACEMENT",
+      application: { listingId },
+    },
+    orderBy: { version: "asc" },
+    select: { applicationId: true, payload: true },
+  });
+
+  const restored = new Map<string, ApplicationStatus>();
+  for (const event of events) {
+    const payload = event.payload as { placementId?: string } | null;
+    const previousStatus = previousStatusOf(event.payload);
+    if (payload?.placementId === placementId && previousStatus) {
+      restored.set(event.applicationId, previousStatus);
+    }
+  }
+
+  return [...restored].map(([id, previousStatus]) => ({
+    id,
+    previousStatus,
+  }));
+}
+
+function commandRefusal(type: Command["type"]): DecisionRefusal {
+  switch (type) {
+    case "SHORTLIST":
+      return "NOT_SHORTLISTABLE";
+    case "ACCEPT":
+    case "CANCEL_PLACEMENT":
+      return "NOT_ACCEPTABLE";
+    case "REJECT":
+      return "NOT_REJECTABLE";
+    case "WITHDRAW":
+    case "CANCEL_WITHDRAWAL":
+      return "NOT_WITHDRAWABLE";
+    case "REOPEN":
+      return "NOT_REOPENABLE";
+  }
+}
+
+function refusalFor(code: DecisionRefusal): Error {
+  switch (code) {
+    case "NOT_AUTHORIZED":
+      return new ForbiddenException();
+    case "NOT_SHORTLISTABLE":
+      return refusal(
+        REFUSAL_CODES.applicationNotShortlistable,
+        "Only pending applications can be shortlisted",
+      );
+    case "NOT_ACCEPTABLE":
+      return refusal(
+        REFUSAL_CODES.applicationNotAcceptable,
+        "This application cannot be accepted",
+      );
+    case "NOT_REJECTABLE":
+      return refusal(
+        REFUSAL_CODES.applicationNotRejectable,
+        "This application cannot be rejected",
+      );
+    case "NOT_WITHDRAWABLE":
+      return refusal(
+        REFUSAL_CODES.applicationNotWithdrawable,
+        "This application cannot be withdrawn",
+      );
+    case "NOT_REOPENABLE":
+      return refusal(
+        REFUSAL_CODES.applicationNotReopenable,
+        "Only a rejected or shortlisted application can be reopened",
+      );
+    case "LISTING_NOT_ACCEPTING":
+      return refusal(
+        REFUSAL_CODES.applicationListingNotAccepting,
+        "This listing can no longer accept an application",
+      );
+    case "LISTING_ENDED":
+      return refusal(
+        REFUSAL_CODES.applicationListingEnded,
+        "This listing is no longer open, so its applications can no longer be changed",
+      );
+  }
+}
+
+function projectionOf(
+  event: PlannedEvent,
+  now: Date,
+): Prisma.ApplicationUpdateInput {
+  return {
+    status: event.toStatus,
+    decisionSource: event.decisionSource ?? null,
+    rejectionReason:
+      event.toStatus === "REJECTED" ? (event.reason ?? null) : null,
+    withdrawnReason:
+      event.toStatus === "WITHDRAWN" ? (event.reason ?? null) : null,
+    ...(event.toStatus === "PENDING" ? { respondedAt: null } : {}),
+    ...(event.toStatus === "SHORTLISTED" ||
+    event.toStatus === "ACCEPTED" ||
+    event.toStatus === "REJECTED"
+      ? { respondedAt: now }
+      : {}),
+  };
 }

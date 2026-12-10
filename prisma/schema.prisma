@@ -133,14 +133,39 @@ enum DecisionSource {
   SYSTEM
 }
 
+enum ApplicationActor {
+  PRACTICE
+  CANDIDATE
+  PLATFORM
+  SYSTEM
+}
+
+enum ApplicationCommand {
+  LEGACY
+  SUBMIT
+  SHORTLIST
+  ACCEPT
+  REJECT
+  WITHDRAW
+  REOPEN
+  CANCEL_WITHDRAWAL
+  CANCEL_PLACEMENT
+  REJECTED_BY_PLACEMENT
+  REACTIVATED
+  LISTING_ENDED
+  ACCOUNT_ERASED
+}
+
+enum PlacementStatus {
+  ACTIVE
+  CANCELLED
+}
+
 enum ListingStatus {
   DRAFT
   OPEN
-  IN_DISCUSSION
-  FULL
   FILLED
   CLOSED
-  CLOSED_NO_CANDIDATE
   CANCELLED
 }
 
@@ -253,10 +278,13 @@ model ReplacementListing {
   urgent          Boolean       @default(false)
   description     String?
   maxApplications Int?
+  closedAt        DateTime?
+  cancelledAt     DateTime?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   applications    Application[]
   images          StoredFile[]
+  placements      Placement[]
 
   // Not partial, unlike the two they replace. `status` is always sent as a
   // parameter, and a partial index whose predicate is a literal is invisible to
@@ -288,10 +316,62 @@ model Application {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   files           StoredFile[]
+  events          ApplicationEvent[]
+  placement       Placement?
 
   @@unique([listingId, applicantId])
   @@index([applicantId, status])
   @@map("application")
+}
+
+model ApplicationEvent {
+  id             String             @id @default(cuid())
+  applicationId  String
+  application    Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  version        Int
+  command        ApplicationCommand
+  fromStatus     ApplicationStatus?
+  toStatus       ApplicationStatus
+  actor          ApplicationActor
+  decisionSource DecisionSource?
+  reason         String?
+  payload        Json?
+  commandId      String             @unique
+  createdAt      DateTime           @default(now())
+
+  @@unique([applicationId, version])
+  @@index([applicationId, createdAt])
+  @@map("application_event")
+}
+
+model Placement {
+  id            String             @id @default(cuid())
+  applicationId String             @unique
+  application   Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  listingId     String
+  listing       ReplacementListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  status        PlacementStatus    @default(ACTIVE)
+  acceptedAt    DateTime           @default(now())
+  cancelledAt   DateTime?
+  cancelReason  String?
+
+  @@unique([listingId], where: { status: "ACTIVE" }, map: "placement_one_active_per_listing")
+  @@index([listingId, status])
+  @@map("placement")
+}
+
+/// One idempotency record: an in-flight lock (owner set, response null) or a
+/// completed response. Expired rows are ignored and pruned.
+model IdempotencyKey {
+  keyHash     String  @id
+  key         String
+  fingerprint String
+  owner       String?
+  response    Json?   @db.Json
+  expiresAt   BigInt
+
+  @@index([expiresAt])
+  @@map("idempotency_key")
 }
 
 /// GDPR accountability trail (art. 5(2), 17): records each account-deletion

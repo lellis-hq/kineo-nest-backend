@@ -10,6 +10,7 @@ import {
   Res,
   UseGuards,
 } from "@nestjs/common";
+import { Idempotent } from "@nestjs/idempotency";
 import { InjectDisk, StorageDisk, serveFile } from "@nestjs/storage";
 import {
   ApiBearerAuth,
@@ -27,6 +28,7 @@ import { ThrottleWithConfig } from "../common/throttle";
 import { StoredFileDto } from "../files/entities/file.entity";
 import { FilesService } from "../files/files.service";
 import { ApplicationsService } from "./applications.service";
+import { CancelPlacementDto } from "./dto/cancel-placement.dto";
 import { CreateApplicationDto } from "./dto/create-application.dto";
 import { FindApplicationsDto } from "./dto/find-applications.dto";
 import { RejectApplicationDto } from "./dto/reject-application.dto";
@@ -34,6 +36,7 @@ import { UpdateApplicationDto } from "./dto/update-application.dto";
 import { WithdrawApplicationDto } from "./dto/withdraw-application.dto";
 import {
   Application,
+  ApplicationEvent,
   PaginatedApplications,
 } from "./entities/application.entity";
 
@@ -164,6 +167,23 @@ export class ApplicationsController {
     });
   }
 
+  @Get(":id/events")
+  @ApiOperation({ summary: "List the status history of an application" })
+  @ApiResponse({
+    status: 404,
+    description: "Application not found or no access",
+    type: ApiError,
+  })
+  @ApiResponse({
+    status: 200,
+    description: "The application's status events, oldest first",
+    type: [ApplicationEvent],
+  })
+  @ZodSerializerDto([ApplicationEvent])
+  findEvents(@Session() session: UserSession, @Param("id") id: string) {
+    return this.applicationsService.findEvents(id, session.user.id);
+  }
+
   @Get(":id")
   @ApiOperation({ summary: "Get an application by id" })
   @ApiResponse({
@@ -199,6 +219,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/shortlist")
+  @Idempotent({ required: true })
   @ApiOperation({ summary: "Shortlist a pending application" })
   @ApiBadRequest("Application is not pending")
   @ApiResponse({
@@ -212,6 +233,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/accept")
+  @Idempotent({ required: true })
   @ApiOperation({
     summary:
       "Accept an application, filling the listing and rejecting other candidates",
@@ -228,6 +250,7 @@ export class ApplicationsController {
   }
 
   @Patch(":id/reject")
+  @Idempotent({ required: true })
   @ApiOperation({ summary: "Reject an application" })
   @ApiBadRequest("Application cannot be rejected in its current status")
   @ApiResponse({
@@ -244,7 +267,22 @@ export class ApplicationsController {
     return this.applicationsService.reject(id, session.user.id, dto);
   }
 
+  @Patch(":id/reopen")
+  @Idempotent({ required: true })
+  @ApiOperation({ summary: "Reopen a rejected application" })
+  @ApiBadRequest("Application cannot be reopened in its current status")
+  @ApiResponse({
+    status: 200,
+    description: "The application, pending again",
+    type: Application,
+  })
+  @ZodSerializerDto(Application)
+  reopen(@Session() session: UserSession, @Param("id") id: string) {
+    return this.applicationsService.reopen(id, session.user.id);
+  }
+
   @Patch(":id/withdraw")
+  @Idempotent({ required: true })
   @ApiOperation({ summary: "Withdraw your own application" })
   @ApiBadRequest("Application cannot be withdrawn in its current status")
   @ApiResponse({
@@ -259,6 +297,38 @@ export class ApplicationsController {
     @Body() dto: WithdrawApplicationDto,
   ) {
     return this.applicationsService.withdraw(id, session.user.id, dto);
+  }
+
+  @Patch(":id/cancel-placement")
+  @Idempotent({ required: true })
+  @ApiOperation({ summary: "Cancel the placement of an accepted application" })
+  @ApiBadRequest("Application has no active placement")
+  @ApiResponse({
+    status: 200,
+    description: "The application, pending again",
+    type: Application,
+  })
+  @ZodSerializerDto(Application)
+  cancelPlacement(
+    @Session() session: UserSession,
+    @Param("id") id: string,
+    @Body() dto: CancelPlacementDto,
+  ) {
+    return this.applicationsService.cancelPlacement(id, session.user.id, dto);
+  }
+
+  @Patch(":id/cancel-withdrawal")
+  @Idempotent({ required: true })
+  @ApiOperation({ summary: "Cancel your own withdrawal" })
+  @ApiBadRequest("Application has not been withdrawn")
+  @ApiResponse({
+    status: 200,
+    description: "The application, back in its previous status",
+    type: Application,
+  })
+  @ZodSerializerDto(Application)
+  cancelWithdrawal(@Session() session: UserSession, @Param("id") id: string) {
+    return this.applicationsService.cancelWithdrawal(id, session.user.id);
   }
 
   @Patch(":id")

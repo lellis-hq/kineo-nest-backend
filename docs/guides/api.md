@@ -24,7 +24,7 @@ The table lists route families. The authoritative, complete list is the OpenAPI 
 | `/profile` | Profile CRUD, `/me`, public directory, `/:id` |
 | `/practices` | Practice CRUD, `/mine`, geo search, `/:id` |
 | `/replacement-listings` | Listing CRUD, `facets`, `places`, `page-of`, `mine`, `publish`, `close`, `cancel` |
-| `/applications` | Apply, shortlist, accept, reject, withdraw, view tracking, CV attachment |
+| `/applications` | Apply, shortlist, accept, reject, withdraw, reopen, cancel-placement, cancel-withdrawal, status history (`/:id/events`), view tracking, CV attachment |
 | `/files` | Uploads for avatar, CV, listing images; streaming and deletion |
 | `/account/confirm-deletion` | Anonymous erasure confirmation with an emailed token |
 
@@ -44,13 +44,17 @@ The two file read routes are the exception: they use `@OptionalAuth()`. Avatars 
 
 | Parameter | Behavior |
 |---|---|
-| `specialty`, `city` | Filters on the applicable set: `OPEN` and `IN_DISCUSSION` |
+| `specialty`, `city` | Filters on the applicable set: `OPEN` |
 | `sort` | `recent`, `urgent`, or `startDate`; orders the whole collection before paging |
 | `facets` | Per-specialty counts for the same applicable set |
 | `places` | Map places, bounded by `MAX_BROWSE_MAP_PLACES`, with a `truncated` flag |
 | `page-of` | Locates a listing within a sorted result set |
 
-> **Note** - Every list endpoint orders by `createdAt` and then `id`. `createdAt` is not unique, and offset pagination over a non-total order repeats and skips rows; the `id` tiebreak is what makes pages stable. The browse feed's applicable set differs from the wider owner-console set on purpose. See [Conventions](../reference/conventions.md).
+> **Note** - Every list endpoint orders by `createdAt` and then `id`. `createdAt` is not unique, and offset pagination over a non-total order repeats and skips rows; the `id` tiebreak is what makes pages stable. The owner's `status` filter accepts one status or a comma-separated list. See [Conventions](../reference/conventions.md).
+
+## Idempotency
+
+The decision routes (`shortlist`, `accept`, `reject`, `reopen`, `withdraw`, `cancel-placement`, `cancel-withdrawal`) require an `Idempotency-Key` header (`400` without it). A retry carrying the same key gets the first response instead of applying the decision twice; a concurrent one answers `409` with `Retry-After`, and the same key reused for another request answers `422`. The key is scoped to the signed-in user, and stored records expire after 24 hours. See [Configuration](configuration.md#idempotency) for the encryption of stored receipts.
 
 ## Error semantics
 

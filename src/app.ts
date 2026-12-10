@@ -6,7 +6,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import compression from "compression";
 import helmet from "helmet";
-import { cleanupOpenApiDoc } from "nestjs-zod";
+import { cleanupOpenApiDoc, ZodSerializerInterceptor } from "nestjs-zod";
 
 import { AppModule } from "./app.module";
 import { ApiError, ApiValidationError } from "./common/api-errors";
@@ -43,6 +43,11 @@ export function configureApp(
   app: NestExpressApplication,
 ): NestExpressApplication {
   app.use(compression({ filter: compressionFilter }));
+
+  // Registered here rather than through APP_INTERCEPTOR so the idempotency
+  // interceptor, which is global, wraps it: a replay must short-circuit the
+  // serializer instead of running its already-serialized body through it.
+  app.useGlobalInterceptors(app.get(ZodSerializerInterceptor));
 
   const configService = app.get(ConfigService);
 

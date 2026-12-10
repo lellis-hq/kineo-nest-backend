@@ -1,4 +1,8 @@
 import { hashPassword } from "better-auth/crypto";
+import {
+  ACTIVE_APPLICATION_STATUSES,
+  deriveListingStatus,
+} from "../src/common/listing-status";
 import { SYSTEM_SCAFFOLD } from "../src/common/system-scaffold";
 import { isHardenedEnv } from "../src/config/env";
 import { Prisma } from "../src/generated/prisma/client";
@@ -479,6 +483,8 @@ async function main() {
 
   console.log("--- Cleaning the database ---");
 
+  await prisma.applicationEvent.deleteMany();
+  await prisma.placement.deleteMany();
   await prisma.application.deleteMany();
   await prisma.replacementListing.deleteMany();
   await prisma.practice.deleteMany({});
@@ -540,7 +546,6 @@ async function main() {
   const seedCities = await loadSeedCities();
   const cityByCode = new Map(seedCities.map((city) => [city.codeInsee, city]));
   const specialties = Object.values(Specialty);
-  const profileTypes = Object.values(ProfileType);
   const availabilityStatuses = Object.values(AvailabilityStatus);
   const clinicalActs = Object.values(ClinicalAct);
 
@@ -558,10 +563,21 @@ async function main() {
     const email = `${firstName.toLowerCase()}.${lastName.toLowerCase()}${cycle > 0 ? cycle : ""}@medecin.fr`;
     const seedCity = seedCities[i % seedCities.length];
     const coordinates = seedCity;
-    const specialty = specialties[i % specialties.length];
-    const profileType = profileTypes[i % profileTypes.length];
-    const availabilityStatus =
-      availabilityStatuses[i % availabilityStatuses.length];
+    // Independent draws rather than lockstep cycles: cycling every attribute by
+    // the same index made each profile the same combination one row later.
+    const specialty = getRandomItem(specialties);
+    const profileType =
+      i === 0
+        ? ProfileType.INSTALLED
+        : getRandomItem([
+            ProfileType.REPLACEMENT,
+            ProfileType.REPLACEMENT,
+            ProfileType.REPLACEMENT,
+            ProfileType.INSTALLED,
+            ProfileType.INSTALLED,
+            ProfileType.BOTH,
+          ]);
+    const availabilityStatus = getRandomItem(availabilityStatuses);
     const phoneDigits = String(60000000 + i * 137).padStart(8, "0");
     const phone = `06 ${phoneDigits.slice(0, 2)} ${phoneDigits.slice(2, 4)} ${phoneDigits.slice(4, 6)} ${phoneDigits.slice(6, 8)}`;
 
@@ -589,10 +605,10 @@ async function main() {
             cityCodeInsee: seedCity.codeInsee,
             postalCode: seedCity.postalCode,
             departmentCode: seedCity.departmentCode,
-            verified: i % 3 !== 0,
-            isPublic: true,
+            verified: random() < 0.7,
+            isPublic: random() < 0.8,
             phone,
-            bio: BIOS[i % BIOS.length],
+            bio: getRandomItem(BIOS),
             availabilityStatus,
             availableFrom:
               availabilityStatus === AvailabilityStatus.SOON
@@ -601,10 +617,8 @@ async function main() {
             radiusKm: getRandomInt(1, 6) * 25,
             minRetrocession: 30 + (i % 5) * 5,
             clinicalActs: shuffle([...clinicalActs]).slice(0, 3),
-            software: [SOFTWARE_PRESETS[i % SOFTWARE_PRESETS.length] as string],
-            imagingEquipment: [
-              IMAGING_PRESETS[i % IMAGING_PRESETS.length] as string,
-            ],
+            software: [getRandomItem(SOFTWARE_PRESETS) as string],
+            imagingEquipment: [getRandomItem(IMAGING_PRESETS) as string],
             latitude: coordinates.latitude + (random() - 0.5) * 0.2,
             longitude: coordinates.longitude + (random() - 0.5) * 0.2,
           },
@@ -741,13 +755,12 @@ async function main() {
     ListingStatus.OPEN,
     ListingStatus.OPEN,
     ListingStatus.OPEN,
-    ListingStatus.IN_DISCUSSION,
-    ListingStatus.IN_DISCUSSION,
-    ListingStatus.FULL,
+    ListingStatus.OPEN,
+    ListingStatus.FILLED,
     ListingStatus.FILLED,
     ListingStatus.DRAFT,
     ListingStatus.CLOSED,
-    ListingStatus.CLOSED_NO_CANDIDATE,
+    ListingStatus.CANCELLED,
   ];
 
   let listingVariant = 0;
@@ -859,11 +872,45 @@ async function main() {
       eligibleApplicants.length,
     );
 
+    // One acceptance per listing at most: the placement model has a single
+    // active agreement, and a second accepted row would contradict it. A
+    // listing seeded as FILLED gets its acceptance on the first candidate.
+    let hasAccepted = false;
+    const wantsAccepted = listing.status === ListingStatus.FILLED;
+    const isClosedListing =
+      listing.status === ListingStatus.CLOSED ||
+      listing.status === ListingStatus.CANCELLED;
+
     for (const applicant of shuffle(eligibleApplicants).slice(
       0,
       applicantCount,
     )) {
-      const status = getRandomItem(applicationStatusPool);
+      let status = getRandomItem(applicationStatusPool);
+      if (wantsAccepted && !hasAccepted) {
+        status = ApplicationStatus.ACCEPTED;
+      } else if (status === ApplicationStatus.ACCEPTED) {
+        status = hasAccepted
+          ? getRandomItem([
+              ApplicationStatus.SHORTLISTED,
+              ApplicationStatus.REJECTED,
+            ])
+          : ApplicationStatus.ACCEPTED;
+      }
+      if (isClosedListing && status === ApplicationStatus.PENDING) {
+        status = ApplicationStatus.REJECTED;
+      }
+      if (isClosedListing && status === ApplicationStatus.SHORTLISTED) {
+        status = ApplicationStatus.REJECTED;
+      }
+      if (
+        listing.status === ListingStatus.CANCELLED &&
+        status === ApplicationStatus.ACCEPTED
+      ) {
+        status = ApplicationStatus.REJECTED;
+      }
+      if (status === ApplicationStatus.ACCEPTED) {
+        hasAccepted = true;
+      }
       // Applications were submitted between 4 and 40 days ago
       const createdAt = getPastDate(getRandomInt(4, 40));
       const isResponded =
@@ -918,11 +965,171 @@ async function main() {
   }
   const applicationsCreated = applicationRows.length;
 
+  console.log("--- Creating application events and placements ---");
+
+  const persistedApplications = await prisma.application.findMany({
+    select: {
+      id: true,
+      listingId: true,
+      status: true,
+      decisionSource: true,
+      rejectionReason: true,
+      withdrawnReason: true,
+      respondedAt: true,
+      createdAt: true,
+    },
+  });
+
+  const eventRows: Prisma.ApplicationEventCreateManyInput[] = [];
+  const placementRows: Prisma.PlacementCreateManyInput[] = [];
+
+  for (const application of persistedApplications) {
+    eventRows.push({
+      id: `seed-open-${application.id}`,
+      applicationId: application.id,
+      version: 1,
+      command: "SUBMIT",
+      fromStatus: null,
+      toStatus: "PENDING",
+      actor: "CANDIDATE",
+      commandId: `seed-open-${application.id}`,
+      createdAt: application.createdAt,
+    });
+
+    if (application.status === ApplicationStatus.PENDING) {
+      continue;
+    }
+
+    const finalCommand =
+      application.status === ApplicationStatus.ACCEPTED
+        ? "ACCEPT"
+        : application.status === ApplicationStatus.WITHDRAWN
+          ? "WITHDRAW"
+          : application.status === ApplicationStatus.SHORTLISTED
+            ? "SHORTLIST"
+            : "REJECT";
+    const finalActor =
+      application.status === ApplicationStatus.WITHDRAWN
+        ? "CANDIDATE"
+        : "PRACTICE";
+    const at = application.respondedAt ?? application.createdAt;
+
+    eventRows.push({
+      id: `seed-final-${application.id}`,
+      applicationId: application.id,
+      version: 2,
+      command: finalCommand,
+      fromStatus: "PENDING",
+      toStatus: application.status,
+      actor: finalActor,
+      decisionSource: application.decisionSource,
+      reason:
+        application.rejectionReason ?? application.withdrawnReason ?? null,
+      commandId: `seed-final-${application.id}`,
+      createdAt: at,
+    });
+
+    if (application.status === ApplicationStatus.ACCEPTED) {
+      placementRows.push({
+        id: `seed-placement-${application.id}`,
+        applicationId: application.id,
+        listingId: application.listingId,
+        status: "ACTIVE",
+        acceptedAt: at,
+      });
+    }
+  }
+
+  for (let i = 0; i < eventRows.length; i += APPLICATION_BATCH) {
+    await prisma.applicationEvent.createMany({
+      data: eventRows.slice(i, i + APPLICATION_BATCH),
+    });
+  }
+  for (let i = 0; i < placementRows.length; i += APPLICATION_BATCH) {
+    await prisma.placement.createMany({
+      data: placementRows.slice(i, i + APPLICATION_BATCH),
+    });
+  }
+
+  console.log("--- Reconciling listing statuses ---");
+
+  const seededAt = new Date();
+  await prisma.replacementListing.updateMany({
+    where: {
+      status: {
+        in: [ListingStatus.CLOSED],
+      },
+      closedAt: null,
+    },
+    data: { closedAt: seededAt },
+  });
+  await prisma.replacementListing.updateMany({
+    where: { status: ListingStatus.CANCELLED, cancelledAt: null },
+    data: { cancelledAt: seededAt },
+  });
+
+  const [listingRows, activeApplicationCounts, activePlacementCounts] =
+    await Promise.all([
+      prisma.replacementListing.findMany({
+        select: {
+          id: true,
+          status: true,
+          closedAt: true,
+          cancelledAt: true,
+          maxApplications: true,
+        },
+      }),
+      prisma.application.groupBy({
+        by: ["listingId"],
+        where: { status: { in: [...ACTIVE_APPLICATION_STATUSES] } },
+        _count: { _all: true },
+      }),
+      prisma.placement.groupBy({
+        by: ["listingId"],
+        where: { status: "ACTIVE" },
+        _count: { _all: true },
+      }),
+    ]);
+  const activeByListing = new Map(
+    activeApplicationCounts.map((entry) => [
+      entry.listingId,
+      entry._count._all,
+    ]),
+  );
+  const placementsByListing = new Map(
+    activePlacementCounts.map((entry) => [entry.listingId, entry._count._all]),
+  );
+  const moved = new Map<ListingStatus, string[]>();
+
+  for (const listing of listingRows) {
+    const status = deriveListingStatus({
+      current: listing.status,
+      activeApplications: activeByListing.get(listing.id) ?? 0,
+      hasActivePlacement: (placementsByListing.get(listing.id) ?? 0) > 0,
+      closedAt: listing.closedAt,
+      cancelledAt: listing.cancelledAt,
+    });
+    if (status !== listing.status) {
+      const ids = moved.get(status) ?? [];
+      ids.push(listing.id);
+      moved.set(status, ids);
+    }
+  }
+
+  for (const [status, ids] of moved) {
+    await prisma.replacementListing.updateMany({
+      where: { id: { in: ids } },
+      data: { status },
+    });
+  }
+
   console.log("--- Seed completed successfully ---");
   console.log(`- ${createdProfiles.length} users and profiles created.`);
   console.log(`- ${createdPractices.length} practices created.`);
   console.log(`- ${createdListings.length} listings created.`);
   console.log(`- ${applicationsCreated} applications created.`);
+  console.log(`- ${eventRows.length} application events created.`);
+  console.log(`- ${placementRows.length} placements created.`);
   console.log(
     "You can log in with any generated email (e.g., alice.martin@medecin.fr) and the password: Password123!",
   );

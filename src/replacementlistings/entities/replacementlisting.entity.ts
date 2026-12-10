@@ -79,11 +79,8 @@ export const ListingStatusCountsSchema = z.object({
   total: z.number(),
   DRAFT: z.number(),
   OPEN: z.number(),
-  IN_DISCUSSION: z.number(),
-  FULL: z.number(),
   FILLED: z.number(),
   CLOSED: z.number(),
-  CLOSED_NO_CANDIDATE: z.number(),
   CANCELLED: z.number(),
 });
 

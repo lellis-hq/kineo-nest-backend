@@ -45,20 +45,20 @@ sequenceDiagram
     API->>DB: status = OPEN
 
     R->>API: GET /replacement-listings?specialty=...&city=...
-    API->>DB: Search applicable listings (OPEN and IN_DISCUSSION)
+    API->>DB: Search applicable listings (OPEN)
     API-->>R: Paginated listings with active application count
 
     R->>API: POST /applications (listingId, message)
     Note over API: Serializable transaction: limits, ownership, listing status
-    API->>DB: Create Application (status = PENDING)
-    API->>DB: Recalculate listing status (OPEN / IN_DISCUSSION / FULL)
+    API->>DB: Create Application (status = PENDING) + SUBMIT event
+    API->>DB: Recalculate listing status (OPEN / FILLED)
 
     I->>API: PATCH /applications/:id/accept
-    Note over API: Serializable transaction: accept, reject competitors, fill listing
-    API->>DB: Application ACCEPTED, others REJECTED, listing FILLED
+    Note over API: Serializable transaction: accept, reject competitors, create Placement
+    API->>DB: Application ACCEPTED, others REJECTED, Placement ACTIVE, listing FILLED
 ```
 
-> **Note** - The browse feed answers the applicable set: `OPEN` and `IN_DISCUSSION`. A `FULL` posting is excluded by construction. `RECRUITING_LISTING_STATUSES` is a wider set used by the owner console; the gap is a product decision, not an accident. See [Conventions](../reference/conventions.md).
+> **Note** - The browse feed answers the applicable set, `OPEN`. Capacity is an attribute (`applicationsCount` / `maxApplications`), not a status. `RECRUITING_LISTING_STATUSES` is the wider set the deletion guards and quotas use (`DRAFT`, `OPEN`, `FILLED`). See [Conventions](../reference/conventions.md).
 
 ## Listing lifecycle
 
@@ -66,19 +66,15 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> DRAFT : creation
     DRAFT --> OPEN : publish
-    OPEN --> IN_DISCUSSION : first active application
-    IN_DISCUSSION --> FULL : maxApplications reached
-    FULL --> IN_DISCUSSION : an application is withdrawn or rejected, below cap again
-    IN_DISCUSSION --> FILLED : application accepted
-    FULL --> FILLED : application accepted
-    OPEN --> FILLED : application accepted
+    OPEN --> FILLED : placement accepted
+    FILLED --> OPEN : placement cancelled
     OPEN --> CLOSED : closed by owner
-    FILLED --> CLOSED : replacement completed
+    FILLED --> CLOSED : closed by owner
     DRAFT --> CANCELLED : cancelled by owner
-    OPEN --> CANCELLED : cancelled by owner
-    IN_DISCUSSION --> CANCELLED : cancelled by owner, active applications auto-rejected
-    FULL --> CANCELLED : cancelled by owner, active applications auto-rejected
+    OPEN --> CANCELLED : cancelled by owner, active applications auto-rejected
 ```
+
+`status` is derived from the facts: `cancelledAt` wins, then `closedAt`, then an active `Placement` (`FILLED`), then the draft flag, else `OPEN`. Closing or cancelling rejects the active applications and journals a `LISTING_ENDED` event for each.
 
 ## Application lifecycle
 
@@ -86,12 +82,16 @@ stateDiagram-v2
 stateDiagram-v2
     [*] --> PENDING : applicant applies
     PENDING --> SHORTLISTED : owner shortlists
+    SHORTLISTED --> PENDING : owner reopens
     PENDING --> ACCEPTED : owner accepts
     SHORTLISTED --> ACCEPTED : owner accepts
-    PENDING --> REJECTED : owner rejects, or listing cancelled
-    SHORTLISTED --> REJECTED : owner rejects, or listing cancelled
+    PENDING --> REJECTED : owner rejects, or listing ended
+    SHORTLISTED --> REJECTED : owner rejects, or listing ended
+    REJECTED --> PENDING : owner reopens
     PENDING --> WITHDRAWN : applicant withdraws
     SHORTLISTED --> WITHDRAWN : applicant withdraws
+    WITHDRAWN --> PENDING : applicant cancels the withdrawal
+    ACCEPTED --> PENDING : owner cancels the placement
 ```
 
-> **Note** - Shortlist and message edits go through optimistic compare-and-set instead of a serializable transaction: the write carries the expected status in its `where` clause, and zero affected rows means the decision changed in between. The shortlist-versus-accept race is pinned over HTTP in `applications-transitions.e2e.test.ts`.
+> **Note** - Every transition goes through one command executor (`decide` in `applications/domain/application-decision.ts`), in a serializable transaction, and appends an `ApplicationEvent`. The accepted candidate's siblings are rejected with a `REJECTED_BY_PLACEMENT` event that remembers their previous status; cancelling the placement restores exactly those. Once a listing is `FILLED`, `CLOSED` or `CANCELLED`, ordinary actions are refused (a withdrawal aside), and the filled placement can still be cancelled. The races are pinned over HTTP in `applications-transitions.e2e.test.ts`.

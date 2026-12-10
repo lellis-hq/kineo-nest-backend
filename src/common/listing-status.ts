@@ -28,38 +28,18 @@ export const ACTIVE_APPLICATION_STATUSES: ApplicationStatus[] = [
 export const RECRUITING_LISTING_STATUSES: ListingStatus[] = [
   "DRAFT",
   "OPEN",
-  "IN_DISCUSSION",
-  "FULL",
   "FILLED",
 ];
 
 /**
- * Statuses the console counts as a posting still looking for a locum.
- *
- * Named apart from `APPLICABLE_LISTING_STATUSES` on purpose: that one is
- * narrower — a FULL listing is full, so `create` refuses an application to it —
- * while this one is the set behind the « En cours » bucket, the close/cancel
- * affordance and the dashboard's headline, which all keep FULL in play because
- * `close` accepts it. The gap between the two is the product's, not a typo, and
- * closing it means deciding what a full posting means before either set moves.
+ * Statuses the console counts as a posting still looking for a locum: the
+ * « En cours » bucket. Capacity (full or not) is an attribute, not a status.
  */
-export const IN_PLAY_LISTING_STATUSES: ListingStatus[] = [
-  "OPEN",
-  "IN_DISCUSSION",
-  "FULL",
-];
+export const IN_PLAY_LISTING_STATUSES: ListingStatus[] = ["OPEN"];
 
-/**
- * Statuses a listing can no longer leave.
- *
- * `close` and `cancel` each used to redraw their own list, which is how `close`
- * ended up rejecting the two statuses that hold active applications while
- * `cancel` accepted FILLED.
- */
+/** Statuses a listing can no longer leave on its own. */
 export const TERMINAL_LISTING_STATUSES: ListingStatus[] = [
-  "FILLED",
   "CLOSED",
-  "CLOSED_NO_CANDIDATE",
   "CANCELLED",
 ];
 
@@ -90,33 +70,31 @@ export function isRecruitingListingStatus(status: ListingStatus): boolean {
 export function deriveListingStatus(input: {
   current: ListingStatus;
   activeApplications: number;
-  maxApplications: number | null;
+  hasActivePlacement?: boolean;
+  closedAt?: Date | null;
+  cancelledAt?: Date | null;
 }): ListingStatus {
-  const { current, activeApplications, maxApplications } = input;
-
-  if (
-    isTerminalListingStatus(current) ||
-    MANUAL_LISTING_STATUSES.includes(current)
-  ) {
-    return current;
+  if (input.cancelledAt) {
+    return "CANCELLED";
   }
 
-  if (activeApplications === 0) {
-    return "OPEN";
+  if (input.closedAt) {
+    return "CLOSED";
   }
 
-  if (maxApplications && activeApplications >= maxApplications) {
-    return "FULL";
+  if (input.hasActivePlacement) {
+    return "FILLED";
   }
 
-  return "IN_DISCUSSION";
+  if (input.current === "DRAFT") {
+    return "DRAFT";
+  }
+
+  return "OPEN";
 }
 
 /** Listing statuses a candidate may still answer, in the order the UI shows them. */
-export const APPLICABLE_LISTING_STATUSES: ListingStatus[] = [
-  "OPEN",
-  "IN_DISCUSSION",
-];
+export const APPLICABLE_LISTING_STATUSES: ListingStatus[] = ["OPEN"];
 
 /**
  * Recomputes a listing's status from its applications, and writes it if it moved.
@@ -144,14 +122,19 @@ export async function recalcListingStatus(
     return;
   }
 
-  const activeApplications = await tx.application.count({
-    where: { listingId, status: { in: ACTIVE_APPLICATION_STATUSES } },
-  });
+  const [activeApplications, activePlacements] = await Promise.all([
+    tx.application.count({
+      where: { listingId, status: { in: ACTIVE_APPLICATION_STATUSES } },
+    }),
+    tx.placement.count({ where: { listingId, status: "ACTIVE" } }),
+  ]);
 
   const status = deriveListingStatus({
     current: listing.status,
     activeApplications,
-    maxApplications: listing.maxApplications,
+    hasActivePlacement: activePlacements > 0,
+    closedAt: listing.closedAt,
+    cancelledAt: listing.cancelledAt,
   });
 
   if (status !== listing.status) {

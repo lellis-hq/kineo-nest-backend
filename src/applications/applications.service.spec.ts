@@ -17,6 +17,7 @@ describe("ApplicationsService", () => {
   it("accepts an application in a serializable transaction and rejects active alternatives", async () => {
     let transactionOptions: unknown;
     let rejectedAlternatives = false;
+    let placementCreated = false;
     const application = {
       id: "application-1",
       listingId: "listing-1",
@@ -30,25 +31,45 @@ describe("ApplicationsService", () => {
       createdAt: new Date("2026-08-20T08:00:00.000Z"),
       updatedAt: new Date("2026-08-20T08:00:00.000Z"),
     };
+    const accepted = {
+      ...application,
+      status: "ACCEPTED",
+      respondedAt: new Date(),
+    };
     const transactionClient = {
       profile: { findUnique: async () => ({ id: "owner-1" }) },
       application: {
         findUnique: async () => application,
-        update: async () => ({
-          ...application,
-          status: "ACCEPTED",
-          respondedAt: new Date(),
-        }),
-        updateMany: async () => {
-          rejectedAlternatives = true;
-          return { count: 1 };
+        findUniqueOrThrow: async () => accepted,
+        findMany: async () => [{ id: "application-2", status: "PENDING" }],
+        count: async () => 1,
+        update: async ({ where }: { where: { id: string } }) => {
+          if (where.id === "application-2") rejectedAlternatives = true;
+          return where.id === application.id ? accepted : application;
         },
+      },
+      applicationEvent: {
+        findUnique: async () => null,
+        findFirst: async () => null,
+        aggregate: async () => ({ _max: { version: 0 } }),
+        create: async () => ({}),
+      },
+      placement: {
+        findUnique: async () => null,
+        create: async () => {
+          placementCreated = true;
+          return {};
+        },
+        count: async () => 0,
       },
       replacementListing: {
         findUnique: async () => ({
           id: "listing-1",
           createdById: "owner-1",
-          status: "IN_DISCUSSION",
+          status: "OPEN",
+          maxApplications: null,
+          closedAt: null,
+          cancelledAt: null,
         }),
         update: async () => ({ count: 1 }),
       },
@@ -69,12 +90,69 @@ describe("ApplicationsService", () => {
 
     expect(result.status).toBe("ACCEPTED");
     expect(rejectedAlternatives).toBe(true);
+    expect(placementCreated).toBe(true);
     expect(transactionOptions).toMatchObject({
       isolationLevel: "Serializable",
     });
   });
 
-  it("rejects an application and recalculates listing status", async () => {
+  it("turns a placement uniqueness race into a refusal", async () => {
+    const application = {
+      id: "application-1",
+      listingId: "listing-1",
+      applicantId: "applicant-1",
+      status: "SHORTLISTED",
+      rejectionReason: null,
+      withdrawnReason: null,
+      viewedAt: null,
+      respondedAt: new Date(),
+      createdAt: new Date("2026-08-20T08:00:00.000Z"),
+      updatedAt: new Date("2026-08-20T08:00:00.000Z"),
+    };
+    const transactionClient = {
+      profile: { findUnique: async () => ({ id: "owner-1" }) },
+      application: {
+        findUnique: async () => application,
+        findMany: async () => [],
+        count: async () => 1,
+      },
+      applicationEvent: { findFirst: async () => null },
+      placement: {
+        findUnique: async () => null,
+        count: async () => 0,
+        create: async () => {
+          throw new Prisma.PrismaClientKnownRequestError("duplicate", {
+            code: "P2002",
+            clientVersion: "test",
+          });
+        },
+      },
+      replacementListing: {
+        findUnique: async () => ({
+          id: "listing-1",
+          createdById: "owner-1",
+          status: "OPEN",
+          closedAt: null,
+          cancelledAt: null,
+          maxApplications: null,
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: async (
+        operation: (tx: typeof transactionClient) => unknown,
+      ) => operation(transactionClient),
+    } as unknown as PrismaService;
+    const service = new ApplicationsService(prisma, {
+      get: () => undefined,
+    } as unknown as ConfigService);
+
+    await expect(
+      service.accept("application-1", "owner-user-1"),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("rejects an application and keeps the listing open", async () => {
     const application = {
       id: "application-2",
       listingId: "listing-2",
@@ -93,6 +171,11 @@ describe("ApplicationsService", () => {
       profile: { findUnique: async () => ({ id: "owner-1" }) },
       application: {
         findUnique: async () => application,
+        findUniqueOrThrow: async () => ({
+          ...application,
+          status: "REJECTED",
+        }),
+        findMany: async () => [],
         update: async () => ({
           ...application,
           status: "REJECTED",
@@ -105,13 +188,25 @@ describe("ApplicationsService", () => {
         findUnique: async () => ({
           id: "listing-2",
           createdById: "owner-1",
-          status: "IN_DISCUSSION",
+          status: "OPEN",
           maxApplications: null,
+          closedAt: null,
+          cancelledAt: null,
         }),
         update: async ({ data }: { data: { status: string } }) => {
           listingStatusUpdates.push(data.status);
           return { ...application, ...data };
         },
+      },
+      applicationEvent: {
+        findUnique: async () => null,
+        findFirst: async () => null,
+        aggregate: async () => ({ _max: { version: 0 } }),
+        create: async () => ({}),
+      },
+      placement: {
+        findUnique: async () => null,
+        count: async () => 0,
       },
     };
     const prisma = {
@@ -128,7 +223,7 @@ describe("ApplicationsService", () => {
 
     expect(result.status).toBe("REJECTED");
     expect(result.rejectionReason).toBe("Not a good fit");
-    expect(listingStatusUpdates).toEqual(["OPEN"]);
+    expect(listingStatusUpdates).toEqual([]);
   });
 
   it("throws NotFoundException when application does not exist", async () => {
@@ -166,12 +261,24 @@ describe("ApplicationsService", () => {
     };
     const transactionClient = {
       profile: { findUnique: async () => ({ id: "owner-1" }) },
-      application: { findUnique: async () => application },
+      application: {
+        findUnique: async () => application,
+        findMany: async () => [],
+        count: async () => 0,
+      },
+      applicationEvent: {
+        findUnique: async () => null,
+        findFirst: async () => null,
+      },
+      placement: { findUnique: async () => null, count: async () => 0 },
       replacementListing: {
         findUnique: async () => ({
           id: "listing-3",
           createdById: "owner-1",
           status: "FILLED",
+          closedAt: null,
+          cancelledAt: null,
+          maxApplications: null,
         }),
       },
     };
@@ -271,7 +378,7 @@ describe("ApplicationsService", () => {
     });
   });
 
-  it("withdraws an application and recalculates listing status", async () => {
+  it("withdraws an application and keeps the listing open", async () => {
     const application = {
       id: "application-4",
       listingId: "listing-4",
@@ -290,6 +397,8 @@ describe("ApplicationsService", () => {
       profile: { findUnique: async () => ({ id: "applicant-4" }) },
       application: {
         findUnique: async () => application,
+        findUniqueOrThrow: async () => application,
+        findMany: async () => [],
         update: async () => ({
           ...application,
           status: "WITHDRAWN",
@@ -301,13 +410,25 @@ describe("ApplicationsService", () => {
         findUnique: async () => ({
           id: "listing-4",
           createdById: "owner-1",
-          status: "IN_DISCUSSION",
+          status: "OPEN",
           maxApplications: null,
+          closedAt: null,
+          cancelledAt: null,
         }),
         update: async ({ data }: { data: { status: string } }) => {
           listingStatusUpdates.push(data.status);
           return { ...application, ...data };
         },
+      },
+      applicationEvent: {
+        findUnique: async () => null,
+        findFirst: async () => null,
+        aggregate: async () => ({ _max: { version: 0 } }),
+        create: async () => ({}),
+      },
+      placement: {
+        findUnique: async () => null,
+        count: async () => 0,
       },
     };
     const prisma = {
@@ -324,7 +445,7 @@ describe("ApplicationsService", () => {
 
     expect(result.status).toBe("WITHDRAWN");
     expect(result.withdrawnReason).toBe("Found another opportunity");
-    expect(listingStatusUpdates).toEqual(["OPEN"]);
+    expect(listingStatusUpdates).toEqual([]);
   });
 
   /**
@@ -353,6 +474,8 @@ describe("ApplicationsService", () => {
             return 0;
           },
         },
+        placement: { groupBy: async () => [] },
+        applicationEvent: { findMany: async () => [] },
       } as unknown as PrismaService;
 
       return {
@@ -502,6 +625,10 @@ describe("ApplicationsService", () => {
             return { ...openListing, ...data };
           },
         },
+        applicationEvent: {
+          aggregate: async () => ({ _max: { version: 0 } }),
+          create: async () => ({}),
+        },
       };
 
       const prisma = {
@@ -535,7 +662,7 @@ describe("ApplicationsService", () => {
       return (error?.getResponse() as { code?: string }).code;
     }
 
-    it("records the application and moves the listing into discussion", async () => {
+    it("keeps the listing open when the application arrives", async () => {
       const { listingStatus, service, writtenData } = serviceFor();
 
       const result = await service.create("user-1", {
@@ -551,10 +678,10 @@ describe("ApplicationsService", () => {
       });
       // One application on an uncapped posting: the practice has something to
       // look at, so the posting is no longer just advertised.
-      expect(listingStatus()).toBe("IN_DISCUSSION");
+      expect(listingStatus()).toBe("OPEN");
     });
 
-    it("fills the listing the application brings it to its cap", async () => {
+    it("keeps a capped listing open once it reaches its cap", async () => {
       const { listingStatus, service } = serviceFor({
         listing: { ...openListing, maxApplications: 1 },
         activeCount: 0,
@@ -562,9 +689,9 @@ describe("ApplicationsService", () => {
 
       await service.create("user-1", { listingId: "listing-1" });
 
-      // The count the cap was read against excludes the application being
-      // created, and the derivation is handed the one that includes it.
-      expect(listingStatus()).toBe("FULL");
+      // Capacity is an attribute now, not a status: the cap is enforced by the
+      // create guard, and the posting stays OPEN.
+      expect(listingStatus()).toBe("OPEN");
     });
 
     it("refuses an INSTALLED profile before it reads anything else", async () => {
@@ -694,6 +821,7 @@ describe("ApplicationsService", () => {
       const prisma = {
         profile: { findUnique: async () => ({ id: profileId }) },
         replacementListing: { findUnique: async () => listing },
+        placement: { count: async () => 0 },
         application: {
           findMany: async (args: { where: unknown; orderBy: unknown }) => {
             reads.where = args.where;
@@ -813,6 +941,7 @@ describe("ApplicationsService", () => {
 
     interface ServiceFixture {
       writes: Array<Record<string, unknown>>;
+      events: Array<Record<string, unknown>>;
       casCalls: Array<Record<string, unknown>>;
       commitStatus: (status: string) => void;
       service: ApplicationsService;
@@ -827,8 +956,13 @@ describe("ApplicationsService", () => {
      * written for, and no test gets to make the write see the stale row
      * instead.
      */
-    function serviceFor(profileId: string, row: unknown): ServiceFixture {
+    function serviceFor(
+      profileId: string,
+      row: unknown,
+      listingStatus = "OPEN",
+    ): ServiceFixture {
       const writes: Array<Record<string, unknown>> = [];
+      const events: Array<Record<string, unknown>> = [];
       const casCalls: Array<Record<string, unknown>> = [];
 
       const views = {
@@ -848,6 +982,8 @@ describe("ApplicationsService", () => {
         profile: { findUnique: async () => ({ id: profileId }) },
         application: {
           findUnique: async () => views.row,
+          findUniqueOrThrow: async () => views.commit,
+          findMany: async () => [],
           update: async (args: {
             where: { id: string; status?: string };
             data: Record<string, unknown>;
@@ -878,11 +1014,35 @@ describe("ApplicationsService", () => {
             } as typeof application;
             return views.commit;
           },
+          count: async () => 0,
         },
+        applicationEvent: {
+          findUnique: async () => null,
+          findFirst: async () => null,
+          aggregate: async () => ({ _max: { version: 0 } }),
+          create: async ({ data }: { data: Record<string, unknown> }) => {
+            events.push(data);
+            return {};
+          },
+        },
+        placement: {
+          findUnique: async () => null,
+          count: async () => 0,
+        },
+        replacementListing: {
+          findUnique: async () => ({
+            id: "listing-1",
+            createdById: "owner-1",
+            status: listingStatus,
+          }),
+        },
+        $transaction: async (operation: (client: unknown) => unknown) =>
+          operation(prisma),
       } as unknown as PrismaService;
 
       return {
         writes,
+        events,
         casCalls,
         commitStatus: (status: string) => {
           if (views.commit) {
@@ -978,13 +1138,18 @@ describe("ApplicationsService", () => {
     });
 
     it("shortlists for the owner, stamping the answer time", async () => {
-      const { writes, service } = serviceFor("owner-1", readable);
+      const { writes, events, service } = serviceFor("owner-1", readable);
 
       const result = await service.shortlist("application-1", "user-1");
 
       expect(result.status).toBe("SHORTLISTED");
       expect(writes[0]).toMatchObject({ status: "SHORTLISTED" });
       expect(writes[0]?.respondedAt).toBeInstanceOf(Date);
+      expect(events[0]).toMatchObject({
+        fromStatus: "PENDING",
+        toStatus: "SHORTLISTED",
+        actor: "PRACTICE",
+      });
     });
 
     // The write is an `update` whose `where` asks for the row it means to
@@ -1013,6 +1178,85 @@ describe("ApplicationsService", () => {
         REFUSAL_CODES.applicationNotShortlistable,
       );
       expect(writes).toHaveLength(0);
+    });
+
+    describe("reopening", () => {
+      const rejected = {
+        ...readable,
+        status: "REJECTED",
+        rejectionReason: "No fit",
+        respondedAt: new Date("2026-08-21T08:00:00.000Z"),
+      };
+
+      it("puts a rejected application back in the queue and records it", async () => {
+        const { writes, events, service } = serviceFor("owner-1", rejected);
+
+        const result = await service.reopen("application-1", "user-1");
+
+        expect(result.status).toBe("PENDING");
+        expect(writes[0]).toMatchObject({
+          status: "PENDING",
+          decisionSource: null,
+          rejectionReason: null,
+          respondedAt: null,
+        });
+        expect(events[0]).toMatchObject({
+          fromStatus: "REJECTED",
+          toStatus: "PENDING",
+          actor: "PRACTICE",
+        });
+      });
+
+      it("refuses to reopen what is not rejected", async () => {
+        const { service } = serviceFor("owner-1", readable);
+
+        const error = await service.reopen("application-1", "user-1").then(
+          () => null,
+          (caught: unknown) => caught as BadRequestException,
+        );
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error?.getResponse() as { code?: string }).code).toBe(
+          REFUSAL_CODES.applicationNotReopenable,
+        );
+      });
+
+      it("refuses to reopen on a terminal listing", async () => {
+        const { service } = serviceFor("owner-1", rejected, "CLOSED");
+
+        const error = await service.reopen("application-1", "user-1").then(
+          () => null,
+          (caught: unknown) => caught as BadRequestException,
+        );
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error?.getResponse() as { code?: string }).code).toBe(
+          REFUSAL_CODES.applicationListingEnded,
+        );
+      });
+
+      it("lets only the owner reopen", async () => {
+        const { service } = serviceFor("applicant-1", rejected);
+
+        await expect(
+          service.reopen("application-1", "user-1"),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      });
+
+      it("refuses to reopen what was accepted while it held its read", async () => {
+        const { commitStatus, service } = serviceFor("owner-1", rejected);
+        commitStatus("ACCEPTED");
+
+        const error = await service.reopen("application-1", "user-1").then(
+          () => null,
+          (caught: unknown) => caught as BadRequestException,
+        );
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error?.getResponse() as { code?: string }).code).toBe(
+          REFUSAL_CODES.applicationNotReopenable,
+        );
+      });
     });
 
     it("lets only the applicant edit the message", async () => {

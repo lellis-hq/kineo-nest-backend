@@ -84,8 +84,45 @@ function readTrustProxy(env: NodeJS.ProcessEnv): {
   return { enabled: envBoolean(raw, false), implied: false };
 }
 
+/**
+ * The AES keys sealing stored idempotency receipts: comma-separated, or a JSON
+ * array when a key itself contains a comma. Each key is at least 32 characters.
+ */
+export function readIdempotencyKeys(raw: string | undefined): string[] {
+  const value = (raw ?? "").trim();
+  if (!value) return [];
+
+  let keys: string[];
+  if (value.startsWith("[")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      throw new Error("IDEMPOTENCY_KEYS must be a JSON array of strings");
+    }
+    if (
+      !Array.isArray(parsed) ||
+      parsed.some((key) => typeof key !== "string")
+    ) {
+      throw new Error("IDEMPOTENCY_KEYS must be a JSON array of strings");
+    }
+    keys = parsed;
+  } else {
+    keys = value.split(",");
+  }
+
+  const normalized = keys.map((key) => key.trim()).filter(Boolean);
+  if (normalized.some((key) => key.length < 32)) {
+    throw new Error(
+      "Every IDEMPOTENCY_KEYS entry must be at least 32 characters",
+    );
+  }
+  return normalized;
+}
+
 function configuration() {
   const trustProxy = readTrustProxy(process.env);
+  const idempotencyKeys = readIdempotencyKeys(process.env.IDEMPOTENCY_KEYS);
 
   return {
     // ---- Env ----
@@ -298,6 +335,12 @@ function configuration() {
     // Unset means there is no deep probe: `/health` answers liveness only.
     health: {
       deepToken: (process.env.HEALTH_DEEP_TOKEN ?? "").trim() || undefined,
+    },
+
+    // ---- Idempotency receipts ----
+    // Empty keeps the stored responses in plaintext; each key is 32+ chars.
+    idempotency: {
+      keys: idempotencyKeys,
     },
 
     // ---- Auth ----
@@ -639,6 +682,10 @@ export const envValidationSchema = z
 
     // Unset means there is no deep health probe.
     HEALTH_DEEP_TOKEN: z.string().min(16).optional(),
+
+    // Comma-separated AES keys for stored idempotency receipts. Unset means
+    // plaintext; each entry must be at least 32 characters.
+    IDEMPOTENCY_KEYS: z.string().optional(),
 
     // ---- File storage (official @nestjs/storage drivers) ----
     STORAGE_DRIVER: z.enum(["local", "s3"]).optional(),

@@ -1,3 +1,4 @@
+import { recordApplicationEvents } from "../applications/application-events";
 import { ownedListingsFilter } from "../common/application-guard";
 import {
   ACTIVE_APPLICATION_STATUSES,
@@ -128,6 +129,13 @@ export async function anonymizeAccount(
   // `findMine`, which is what keeps the thread those candidates were told they
   // keep.
   if (detachment.applicationIds.length > 0) {
+    const active = await prisma.application.findMany({
+      where: {
+        id: { in: detachment.applicationIds },
+        status: { in: ACTIVE_APPLICATION_STATUSES },
+      },
+      select: { id: true, status: true },
+    });
     await prisma.application.updateMany({
       where: {
         id: { in: detachment.applicationIds },
@@ -140,13 +148,27 @@ export async function anonymizeAccount(
         respondedAt: new Date(),
       },
     });
+    await recordApplicationEvents(
+      prisma,
+      active.map((application) => ({
+        applicationId: application.id,
+        fromStatus: application.status,
+        toStatus: "REJECTED" as const,
+        actor: "SYSTEM" as const,
+        decisionSource: "SYSTEM" as const,
+        command: "ACCOUNT_ERASED" as const,
+      })),
+    );
   }
 
   // A listing still looking for a locum — DRAFT, OPEN, IN_DISCUSSION, FULL —
   // leaves circulation: nobody can answer a posting whose author is gone, and
   // a scrubbed title alone would leave it findable anyway.
   const circulatingListingIds = listings
-    .filter((listing) => !isTerminalListingStatus(listing.status))
+    .filter(
+      (listing) =>
+        !isTerminalListingStatus(listing.status) && listing.status !== "FILLED",
+    )
     .map((listing) => listing.id);
 
   if (circulatingListingIds.length > 0) {
@@ -157,7 +179,8 @@ export async function anonymizeAccount(
         description: ANONYMIZED_DESCRIPTION,
         startDate: ANONYMIZED_DATE,
         endDate: ANONYMIZED_DATE,
-        status: "CLOSED_NO_CANDIDATE",
+        status: "CLOSED",
+        closedAt: new Date(),
         urgent: false,
       },
     });
@@ -171,7 +194,10 @@ export async function anonymizeAccount(
   // protected placement too: the placement stays, the erased person's text
   // does not.
   const sealedListingIds = listings
-    .filter((listing) => isTerminalListingStatus(listing.status))
+    .filter(
+      (listing) =>
+        isTerminalListingStatus(listing.status) || listing.status === "FILLED",
+    )
     .map((listing) => listing.id);
 
   if (sealedListingIds.length > 0) {
@@ -193,7 +219,7 @@ export async function anonymizeAccount(
           applicantId: profile.id,
           status: { in: ACTIVE_APPLICATION_STATUSES },
         },
-        select: { listingId: true },
+        select: { id: true, listingId: true, status: true },
       })
     : [];
 
@@ -209,6 +235,18 @@ export async function anonymizeAccount(
       respondedAt: new Date(),
     },
   });
+
+  await recordApplicationEvents(
+    prisma,
+    ownActiveListings.map((application) => ({
+      applicationId: application.id,
+      fromStatus: application.status,
+      toStatus: "WITHDRAWN" as const,
+      actor: "SYSTEM" as const,
+      decisionSource: "SYSTEM" as const,
+      command: "ACCOUNT_ERASED" as const,
+    })),
+  );
 
   // The recount the settled status promises. A FULL listing whose freed slot
   // rests on this account's withdrawn application stays FULL forever without

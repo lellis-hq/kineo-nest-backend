@@ -134,6 +134,11 @@ function makeService(scenario: Scenario) {
       },
       count: async () => scenario.externalActiveCount ?? 0,
     },
+    applicationEvent: {
+      createMany: async () => ({ count: 0 }),
+      groupBy: async () => [],
+    },
+    placement: { count: async () => 0 },
     session: {
       deleteMany: async () => {
         calls.push("session.deleteMany");
@@ -155,6 +160,7 @@ function makeService(scenario: Scenario) {
         return { count: scenario.scaffoldMissing ? 0 : 1 };
       },
     },
+    idempotencyKey: { deleteMany: async () => ({ count: 0 }) },
   };
 
   let transactionOptions: unknown;
@@ -305,7 +311,7 @@ describe("AccountDeletionService", () => {
     };
     expect(listingWrite.where).toEqual({ id: { in: ["listing-1"] } });
     expect(listingWrite.data.title).toBe(ANONYMIZED_LISTING_TITLE);
-    expect(listingWrite.data.status).toBe("CLOSED_NO_CANDIDATE");
+    expect(listingWrite.data.status).toBe("CLOSED");
     expect(result.anonymizedListings).toBe(1);
   });
 
@@ -338,7 +344,7 @@ describe("AccountDeletionService", () => {
       data: { status: string };
     };
     expect(recount.where.id).toBe("listing-target");
-    expect(recount.data.status).toBe("IN_DISCUSSION");
+    expect(recount.data.status).toBe("OPEN");
 
     // Inside the transaction, the recount comes after the settle, so it counts
     // the applications the settling left behind — not the ones it removed.
