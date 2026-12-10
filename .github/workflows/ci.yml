@@ -36,6 +36,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The coverage gate diffs against the merge base, which a shallow clone lacks.
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.2
@@ -58,6 +61,7 @@ jobs:
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run test
+      - run: bun run test:scripts
       # The floor, not a target: `test` itself reports nothing, so a change that
       # deleted the last test for a file used to lower coverage silently.
       - run: bun run test:coverage
