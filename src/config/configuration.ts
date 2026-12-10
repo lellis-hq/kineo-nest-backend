@@ -88,7 +88,7 @@ function readTrustProxy(env: NodeJS.ProcessEnv): {
  * The AES keys sealing stored idempotency receipts: comma-separated, or a JSON
  * array when a key itself contains a comma. Each key is at least 32 characters.
  */
-function readIdempotencyKeys(raw: string | undefined): string[] {
+export function readIdempotencyKeys(raw: string | undefined): string[] {
   const value = (raw ?? "").trim();
   if (!value) return [];
 
