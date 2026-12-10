@@ -1346,3 +1346,69 @@ describe("idempotent decisions", () => {
     }
   });
 });
+
+describe("the candidate's own list", () => {
+  it("carries the same available actions as the detail", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const candidate = await signIn(
+      fx.baseUrl,
+      world.candidateAEmail,
+      PASSWORD,
+    );
+
+    const list = await request(fx.baseUrl)
+      .get("/applications/mine?limit=20")
+      .set("Cookie", candidate)
+      .expect(200);
+    const row = list.body.data.find(
+      (entry: { id: string }) => entry.id === application.id,
+    );
+    expect(row.availableActions).toContain("WITHDRAW");
+
+    const detail = await request(fx.baseUrl)
+      .get(`/applications/${application.id}`)
+      .set("Cookie", candidate)
+      .expect(200);
+    expect(row.availableActions).toEqual(detail.body.availableActions);
+  });
+
+  it("offers nothing once the listing has ended", async () => {
+    const world = await seedWorld();
+    const application = await fx.prisma.application.create({
+      data: {
+        listingId: world.listing.id,
+        applicantId: world.candidateAProfileId,
+        status: "PENDING",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    await request(fx.baseUrl)
+      .patch(`/replacement-listings/${world.listing.id}/close`)
+      .set("Cookie", world.ownerCookies)
+      .expect(200);
+
+    const candidate = await signIn(
+      fx.baseUrl,
+      world.candidateAEmail,
+      PASSWORD,
+    );
+    const list = await request(fx.baseUrl)
+      .get("/applications/mine?limit=20")
+      .set("Cookie", candidate)
+      .expect(200);
+    const row = list.body.data.find(
+      (entry: { id: string }) => entry.id === application.id,
+    );
+    expect(row.availableActions).toEqual([]);
+  });
+});
